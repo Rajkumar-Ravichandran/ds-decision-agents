@@ -1,0 +1,313 @@
+"""Deterministic statistics for A/B test analysis.
+
+Every function returns plain numbers in a dict. Thresholded facts (a CI excluding a margin) may be
+reported as booleans, but nothing here returns a decision; deciding is the caller's job.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+
+def _z(q: float) -> float:
+    return float(stats.norm.ppf(q))
+
+
+def required_sample_size(
+    baseline_mean: float, sd: float, mde_relative: float, alpha: float = 0.05, power: float = 0.8
+) -> dict[str, Any]:
+    """Users per arm for a two-sided two-sample test of means (normal approximation)."""
+    delta = abs(baseline_mean * mde_relative)
+    n = 2 * (_z(1 - alpha / 2) + _z(power)) ** 2 * sd**2 / delta**2
+    return {
+        "n_per_arm": math.ceil(n),
+        "delta_absolute": delta,
+        "mde_relative": mde_relative,
+        "sd": sd,
+        "alpha": alpha,
+        "power": power,
+    }
+
+
+def achieved_power(
+    n_per_arm: int, baseline_mean: float, sd: float, mde_relative: float, alpha: float = 0.05
+) -> float:
+    if n_per_arm <= 1:
+        return 0.0
+    shift = abs(baseline_mean * mde_relative) / (sd * math.sqrt(2 / n_per_arm))
+    crit = _z(1 - alpha / 2)
+    return float(stats.norm.cdf(shift - crit) + stats.norm.cdf(-shift - crit))
+
+
+def srm_test(observed: list[int], expected_shares: list[float]) -> dict[str, Any]:
+    """Chi-square goodness of fit of arm counts against the planned allocation."""
+    obs = np.asarray(observed, dtype=float)
+    shares = np.asarray(expected_shares, dtype=float)
+    shares = shares / shares.sum()
+    n = obs.sum()
+    expected = n * shares
+    chi2 = float(((obs - expected) ** 2 / expected).sum())
+    df = len(obs) - 1
+    return {
+        "n": int(n),
+        "observed": [int(x) for x in obs],
+        "observed_shares": [float(x) for x in obs / n] if n else [0.0] * len(obs),
+        "expected_shares": [float(x) for x in shares],
+        "chi2": chi2,
+        "df": df,
+        "p_value": float(stats.chi2.sf(chi2, df)),
+    }
+
+
+def welch_ttest(control: np.ndarray, treatment: np.ndarray, alpha: float = 0.05) -> dict[str, Any]:
+    """Difference in means (treatment - control) with a Welch t-test and CI."""
+    c, t = np.asarray(control, dtype=float), np.asarray(treatment, dtype=float)
+    nc, nt = len(c), len(t)
+    mc, mt = float(c.mean()), float(t.mean())
+    vc, vt = float(c.var(ddof=1)) / nc, float(t.var(ddof=1)) / nt
+    se = math.sqrt(vc + vt)
+    diff = mt - mc
+    df = (vc + vt) ** 2 / (vc**2 / (nc - 1) + vt**2 / (nt - 1)) if se > 0 else float(nc + nt - 2)
+    tstat = diff / se if se > 0 else 0.0
+    p = float(2 * stats.t.sf(abs(tstat), df))
+    half = float(stats.t.ppf(1 - alpha / 2, df)) * se
+    return {
+        "n_control": nc,
+        "n_treatment": nt,
+        "mean_control": mc,
+        "mean_treatment": mt,
+        "diff": diff,
+        "se": se,
+        "df": float(df),
+        "t": float(tstat),
+        "p_value": p,
+        "ci_low": diff - half,
+        "ci_high": diff + half,
+        "relative_lift": diff / mc if mc else float("nan"),
+        "relative_ci_low": (diff - half) / mc if mc else float("nan"),
+        "relative_ci_high": (diff + half) / mc if mc else float("nan"),
+        "alpha": alpha,
+    }
+
+
+def two_proportion_ztest(
+    successes_c: int, n_c: int, successes_t: int, n_t: int, alpha: float = 0.05
+) -> dict[str, Any]:
+    """Pooled z-test for p_t - p_c; the CI uses the unpooled standard error."""
+    pc, pt = successes_c / n_c, successes_t / n_t
+    pooled = (successes_c + successes_t) / (n_c + n_t)
+    se_pooled = math.sqrt(pooled * (1 - pooled) * (1 / n_c + 1 / n_t))
+    se = math.sqrt(pc * (1 - pc) / n_c + pt * (1 - pt) / n_t)
+    diff = pt - pc
+    z = diff / se_pooled if se_pooled > 0 else 0.0
+    half = _z(1 - alpha / 2) * se
+    return {
+        "n_control": n_c,
+        "n_treatment": n_t,
+        "rate_control": pc,
+        "rate_treatment": pt,
+        "diff": diff,
+        "se": se,
+        "z": z,
+        "p_value": float(2 * stats.norm.sf(abs(z))),
+        "ci_low": diff - half,
+        "ci_high": diff + half,
+        "relative_lift": diff / pc if pc else float("nan"),
+        "alpha": alpha,
+    }
+
+
+def cuped(
+    y_control: np.ndarray,
+    x_control: np.ndarray,
+    y_treatment: np.ndarray,
+    x_treatment: np.ndarray,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """CUPED: Welch test on y - theta * (x - mean(x)), theta pooled over both arms."""
+    yc, xc = np.asarray(y_control, float), np.asarray(x_control, float)
+    yt, xt = np.asarray(y_treatment, float), np.asarray(x_treatment, float)
+    x, y = np.concatenate([xc, xt]), np.concatenate([yc, yt])
+    theta = float(np.cov(x, y, ddof=1)[0, 1] / x.var(ddof=1))
+    xbar = float(x.mean())
+    adj_c, adj_t = yc - theta * (xc - xbar), yt - theta * (xt - xbar)
+    out = welch_ttest(adj_c, adj_t, alpha)
+    # Relative lift is against the unadjusted control mean, which is what stakeholders read.
+    mc = float(yc.mean())
+    out.update(
+        mean_control=mc,
+        mean_treatment=float(yt.mean()),
+        relative_lift=out["diff"] / mc,
+        relative_ci_low=out["ci_low"] / mc,
+        relative_ci_high=out["ci_high"] / mc,
+        theta=theta,
+        variance_reduction=float(1 - np.concatenate([adj_c, adj_t]).var() / y.var()),
+    )
+    return out
+
+
+def non_inferiority(
+    control: np.ndarray,
+    treatment: np.ndarray,
+    margin: float,
+    alpha: float = 0.05,
+    binary: bool = False,
+    higher_is_worse: bool = True,
+) -> dict[str, Any]:
+    """One-sided check that the degradation (worse-direction difference) stays below `margin`.
+
+    `degradation` is treatment - control oriented so positive means worse. The metric is
+    non-inferior when the one-sided (1 - alpha) upper bound on degradation is below the margin.
+    """
+    c, t = np.asarray(control, float), np.asarray(treatment, float)
+    if binary:
+        pc, pt = c.mean(), t.mean()
+        se = math.sqrt(pc * (1 - pc) / len(c) + pt * (1 - pt) / len(t))
+    else:
+        se = math.sqrt(c.var(ddof=1) / len(c) + t.var(ddof=1) / len(t))
+    sign = 1.0 if higher_is_worse else -1.0
+    degradation = sign * float(t.mean() - c.mean())
+    upper = degradation + _z(1 - alpha) * se
+    return {
+        "mean_control": float(c.mean()),
+        "mean_treatment": float(t.mean()),
+        "degradation": degradation,
+        "se": float(se),
+        "upper_bound": float(upper),
+        "margin": float(margin),
+        "non_inferior": bool(upper < margin),
+        "alpha": alpha,
+    }
+
+
+def guardrail_check(
+    control: np.ndarray,
+    treatment: np.ndarray,
+    tolerance: float,
+    tolerance_type: str = "relative",
+    binary: bool = False,
+    higher_is_worse: bool = True,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Non-inferiority with the margin given as a tolerance (relative to control, or absolute)."""
+    base = float(np.mean(control))
+    margin = tolerance * abs(base) if tolerance_type == "relative" else tolerance
+    out = non_inferiority(control, treatment, margin, alpha, binary, higher_is_worse)
+    out.update(tolerance=tolerance, tolerance_type=tolerance_type)
+    return out
+
+
+def segment_effects(
+    df: pd.DataFrame,
+    segment: str,
+    metric: str,
+    alpha: float = 0.05,
+    variant_col: str = "variant",
+    treatment: str = "treatment",
+) -> dict[str, Any]:
+    """Per-level Welch effects, treatment share per level, and a size-weighted stratified effect."""
+    is_t = df[variant_col] == treatment
+    aggregate = welch_ttest(df.loc[~is_t, metric], df.loc[is_t, metric], alpha)
+    levels: dict[str, Any] = {}
+    est = var = base = 0.0
+    for level, g in df.groupby(segment, sort=True):
+        gt = g[variant_col] == treatment
+        if gt.sum() < 2 or (~gt).sum() < 2:
+            continue
+        r = welch_ttest(g.loc[~gt, metric], g.loc[gt, metric], alpha)
+        w = len(g) / len(df)
+        est += w * r["diff"]
+        var += w**2 * r["se"] ** 2
+        base += w * r["mean_control"]
+        levels[str(level)] = {
+            "n_control": r["n_control"],
+            "n_treatment": r["n_treatment"],
+            "treatment_share": r["n_treatment"] / len(g),
+            "weight": w,
+            "mean_control": r["mean_control"],
+            "diff": r["diff"],
+            "relative_lift": r["relative_lift"],
+            "ci_low": r["ci_low"],
+            "ci_high": r["ci_high"],
+            "p_value": r["p_value"],
+        }
+    se = math.sqrt(var)
+    half = _z(1 - alpha / 2) * se
+    shares = [v["treatment_share"] for v in levels.values()]
+    sign = np.sign(aggregate["diff"])
+    return {
+        "segment": segment,
+        "levels": levels,
+        "aggregate": {
+            k: aggregate[k] for k in ("diff", "relative_lift", "ci_low", "ci_high", "p_value")
+        },
+        "stratified": {
+            "diff": est,
+            "se": se,
+            "ci_low": est - half,
+            "ci_high": est + half,
+            "p_value": float(2 * stats.norm.sf(abs(est / se))) if se > 0 else 1.0,
+            "relative_lift": est / base if base else float("nan"),
+            "relative_ci_low": (est - half) / base if base else float("nan"),
+            "relative_ci_high": (est + half) / base if base else float("nan"),
+        },
+        "max_treatment_share_gap": float(max(shares) - min(shares)) if shares else 0.0,
+        "all_levels_opposite_sign_to_aggregate": bool(
+            levels and all(np.sign(v["diff"]) == -sign != 0 for v in levels.values())
+        ),
+    }
+
+
+def _user_means(codes: np.ndarray, values: np.ndarray, mask: np.ndarray, n_users: int):
+    sums = np.bincount(codes[mask], weights=values[mask], minlength=n_users)
+    counts = np.bincount(codes[mask], minlength=n_users)
+    active = counts > 0
+    return np.divide(sums, counts, out=np.zeros(n_users), where=active), active
+
+
+def effect_over_time(
+    daily: pd.DataFrame,
+    treated: pd.Series,
+    metric: str = "minutes",
+    alpha: float = 0.05,
+    split_day: int | None = None,
+) -> dict[str, Any]:
+    """Effect by calendar day, cumulative effect as of each day, and early vs late halves.
+
+    `daily` has one row per (user_id, day); `treated` maps user_id to a boolean. Cumulative and
+    half-period effects compare per-user means over the days in the window.
+    """
+    codes, uniques = pd.factorize(daily["user_id"])
+    t_user = treated.reindex(uniques).to_numpy(dtype=bool)
+    day = daily["day"].to_numpy()
+    y = daily[metric].to_numpy(dtype=float)
+    n = len(uniques)
+    days = sorted(int(d) for d in np.unique(day))
+    split = split_day if split_day is not None else days[0] + (days[-1] - days[0] + 1) // 2
+
+    def window(mask: np.ndarray) -> dict[str, Any]:
+        means, active = _user_means(codes, y, mask, n)
+        r = welch_ttest(means[active & ~t_user], means[active & t_user], alpha)
+        return {
+            k: r[k]
+            for k in ("n_control", "n_treatment", "diff", "relative_lift", "ci_low", "ci_high")
+        } | {"p_value": r["p_value"]}
+
+    by_day, cumulative = [], []
+    for d in days:
+        by_day.append({"day": d, **window(day == d)})
+        cumulative.append({"day": d, **window(day <= d)})
+    early, late = window(day < split), window(day >= split)
+    return {
+        "by_day": by_day,
+        "cumulative": cumulative,
+        "split_day": split,
+        "early": early,
+        "late": late,
+        "late_to_early_ratio": late["diff"] / early["diff"] if early["diff"] else float("nan"),
+    }

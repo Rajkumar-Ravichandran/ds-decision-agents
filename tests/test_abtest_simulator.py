@@ -1,0 +1,70 @@
+from collections import Counter
+
+import pytest
+
+from dsal.abtest import analysis as an
+from dsal.abtest.simulator import FAMILIES, TRUTH, build_scenario, make_specs
+
+
+@pytest.fixture(scope="module")
+def scenarios():
+    return {s.spec.family: s for s in map(build_scenario, make_specs(len(FAMILIES)))}
+
+
+def test_specs_are_balanced_and_deterministic():
+    specs = make_specs(45)
+    assert Counter(s.family for s in specs) == {f: 5 for f in FAMILIES}
+    assert len({s.id for s in specs}) == 45
+    a, b = build_scenario(specs[0]), build_scenario(specs[0])
+    assert a.users.equals(b.users) and a.brief.to_text() == b.brief.to_text()
+
+
+def test_truth_labels_and_data_shape(scenarios):
+    for family, sc in scenarios.items():
+        assert sc.truth.decision == TRUTH[family][0]
+        assert sc.truth.decision in sc.truth.acceptable
+        assert set(sc.users["variant"]) == {"control", "treatment"}
+        assert set(sc.daily["user_id"]) == set(sc.users["user_id"])
+        assert {"pre_minutes", "minutes", "latency_ms", "unsubscribed", "assign_day"} <= set(
+            sc.users.columns
+        )
+        assert "Interim note: Day" in sc.brief.to_text()
+
+
+def test_srm_scenario_fails_chi_square_and_others_pass(scenarios):
+    assert an.srm_report(scenarios["srm"])["overall"]["p_value"] < an.SRM_ALPHA
+    for family in ("clean_win", "clean_null", "simpsons_paradox"):
+        assert an.srm_report(scenarios[family])["min_p_value"] >= an.SRM_ALPHA
+
+
+def test_clean_win_is_significant_and_clean_null_is_not(scenarios):
+    assert an.primary_report(scenarios["clean_win"], "welch")["ci_low"] > 0
+    assert an.primary_report(scenarios["clean_loss"], "cuped")["ci_high"] < 0
+    null = an.primary_report(scenarios["clean_null"], "cuped")
+    assert null["ci_low"] < 0 < null["ci_high"]
+
+
+def test_simpsons_reverses_within_segments(scenarios):
+    seg = an.segment_report(scenarios["simpsons_paradox"], "platform")
+    assert seg["aggregate"]["ci_low"] > 0
+    assert all(v["diff"] < 0 for v in seg["levels"].values())
+    assert seg["stratified"]["ci_high"] < 0
+    assert seg["max_treatment_share_gap"] > 0.3
+
+
+def test_trap_patterns_are_realized(scenarios):
+    assert not all(
+        g["non_inferior"] for g in an.guardrail_report(scenarios["guardrail_regression"])
+    )
+    assert an.is_novelty(an.time_report(scenarios["novelty_effect"]))
+    p = an.power_report(scenarios["underpowered"])
+    assert p["n_per_arm_min"] < p["required_n_per_arm"]
+    peek = scenarios["peeking"]
+    early = an.time_report(peek)["cumulative"][1:7]
+    assert any(look["p_value"] < 0.05 and look["diff"] > 0 for look in early)
+    assert an.primary_report(peek, "welch")["p_value"] > 0.05
+
+
+def test_rules_baseline_matches_truth(scenarios):
+    for sc in scenarios.values():
+        assert an.rules_decision(an.full_analysis(sc))["decision"] == sc.truth.decision

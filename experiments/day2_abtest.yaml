@@ -1,0 +1,18 @@
+# Day 2 experimentation agent (ROADMAP 2.1). Runs are made with
+# dsal.abtest.evaluate.run_abtest_eval(name, model, seeds, workers, n_scenarios).
+# 45 simulated A/B tests (5 per family): clean_win, clean_null, clean_loss, srm, underpowered,
+# guardrail_regression, novelty_effect, simpsons_paradox, peeking. Scenarios are fixed by
+# scenario_seed; seeds are model sampling seeds.
+defaults:
+  n_scenarios: 45
+  scenario_seed: 0
+  seeds: [0, 1]
+  workers: 2
+  temperature: 0.0
+
+runs:
+  # Deterministic decision tree over the same gated tools: the reference ceiling.
+  - {name: abtest-rules, model: rules}
+  # LLM agent: freezes a plan, reads tool outputs, decides. Compare false-ship rate,
+  # accuracy by trap, and abstention correctness against the rules baseline.
+  - {name: abtest-qwen3.5-9b, model: ollama_chat/qwen3.5:9b}

@@ -1,0 +1,105 @@
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+from statsmodels.stats.power import NormalIndPower
+from statsmodels.stats.proportion import proportions_ztest
+
+from dsal.abtest import stats_tools as st
+
+
+def test_welch_matches_scipy():
+    rng = np.random.default_rng(0)
+    c, t = rng.normal(10, 2, 500), rng.normal(10.4, 3, 300)
+    r = st.welch_ttest(c, t, alpha=0.05)
+    ref = stats.ttest_ind(t, c, equal_var=False)
+    ci = ref.confidence_interval(0.95)
+    assert r["t"] == pytest.approx(ref.statistic)
+    assert r["p_value"] == pytest.approx(ref.pvalue)
+    assert (r["ci_low"], r["ci_high"]) == pytest.approx((ci.low, ci.high))
+    assert r["relative_lift"] == pytest.approx(r["diff"] / c.mean())
+
+
+def test_two_proportion_matches_statsmodels():
+    r = st.two_proportion_ztest(200, 10000, 260, 10000)
+    z, p = proportions_ztest([260, 200], [10000, 10000])
+    assert r["z"] == pytest.approx(z) and r["p_value"] == pytest.approx(p)
+    assert r["diff"] == pytest.approx(0.006)
+    assert r["ci_low"] < 0.006 < r["ci_high"]
+
+
+def test_srm_matches_chisquare():
+    r = st.srm_test([5200, 4800], [0.5, 0.5])
+    ref = stats.chisquare([5200, 4800], [5000, 5000])
+    assert r["chi2"] == pytest.approx(ref.statistic) == pytest.approx(16.0)
+    assert r["p_value"] == pytest.approx(ref.pvalue)
+    assert st.srm_test([3000, 1000], [0.75, 0.25])["chi2"] == pytest.approx(0.0)
+
+
+def test_sample_size_and_power_agree_with_statsmodels():
+    r = st.required_sample_size(baseline_mean=30, sd=15, mde_relative=0.03, alpha=0.05, power=0.8)
+    ref = NormalIndPower().solve_power(effect_size=0.9 / 15, alpha=0.05, power=0.8)
+    assert abs(r["n_per_arm"] - ref) <= 1
+    assert st.achieved_power(r["n_per_arm"], 30, 15, 0.03, 0.05) == pytest.approx(0.8, abs=0.005)
+    assert st.achieved_power(100, 30, 15, 0.03) < 0.1
+
+
+def test_cuped_reduces_variance_and_stays_unbiased():
+    rng = np.random.default_rng(1)
+    n = 4000
+    x = rng.normal(30, 10, 2 * n)
+    y = x + rng.normal(0, 4, 2 * n)
+    y[n:] += 1.0
+    r = st.cuped(y[:n], x[:n], y[n:], x[n:])
+    plain = st.welch_ttest(y[:n], y[n:])
+    assert r["theta"] == pytest.approx(np.polyfit(x, y, 1)[0])
+    assert r["se"] < 0.5 * plain["se"]
+    assert r["ci_low"] < 1.0 < r["ci_high"]
+    assert r["variance_reduction"] == pytest.approx(np.corrcoef(x, y)[0, 1] ** 2, abs=0.02)
+
+
+def test_non_inferiority_and_guardrail_margin():
+    c = np.array([100.0, 102, 98, 101, 99] * 200)
+    worse = c + 5
+    ok = st.guardrail_check(c, c + 0.1, tolerance=0.02, tolerance_type="relative")
+    bad = st.guardrail_check(c, worse, tolerance=0.02, tolerance_type="relative")
+    assert ok["margin"] == pytest.approx(2.0) and ok["non_inferior"]
+    assert bad["degradation"] == pytest.approx(5.0) and not bad["non_inferior"]
+    better = st.non_inferiority(c, c + 5, margin=2.0, higher_is_worse=False)
+    assert better["degradation"] == pytest.approx(-5.0) and better["non_inferior"]
+    b = st.non_inferiority(
+        np.r_[np.ones(20), np.zeros(980)], np.r_[np.ones(60), np.zeros(940)], 0.01, binary=True
+    )
+    assert b["degradation"] == pytest.approx(0.04) and not b["non_inferior"]
+
+
+def test_segment_effects_detects_reversal_and_stratifies():
+    rows = []
+    for seg, base, n_c, n_t in [("hi", 50.0, 100, 300), ("lo", 20.0, 300, 100)]:
+        rows += [{"variant": "control", "seg": seg, "y": base + d} for d in (-1, 1) * (n_c // 2)]
+        rows += [
+            {"variant": "treatment", "seg": seg, "y": base - 2 + d} for d in (-1, 1) * (n_t // 2)
+        ]
+    r = st.segment_effects(pd.DataFrame(rows), "seg", "y")
+    assert r["aggregate"]["diff"] > 0
+    assert all(v["diff"] == pytest.approx(-2.0) for v in r["levels"].values())
+    assert r["stratified"]["diff"] == pytest.approx(-2.0)
+    assert r["all_levels_opposite_sign_to_aggregate"]
+    assert r["max_treatment_share_gap"] == pytest.approx(0.5)
+
+
+def test_effect_over_time_shows_decay():
+    rng = np.random.default_rng(2)
+    users = np.arange(2000)
+    treated = pd.Series(users % 2 == 1, index=users)
+    rows = [
+        (u, d, 10 + rng.normal() + (5 * np.exp(-d) if treated[u] else 0))
+        for u in users
+        for d in range(6)
+    ]
+    daily = pd.DataFrame(rows, columns=["user_id", "day", "minutes"])
+    r = st.effect_over_time(daily, treated)
+    assert r["by_day"][0]["diff"] == pytest.approx(5, abs=0.3)
+    assert abs(r["by_day"][-1]["diff"]) < 0.3
+    assert r["split_day"] == 3 and r["late_to_early_ratio"] < 0.2
+    assert r["cumulative"][0]["diff"] == pytest.approx(r["by_day"][0]["diff"])

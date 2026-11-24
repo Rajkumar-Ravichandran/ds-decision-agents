@@ -1,0 +1,121 @@
+import json
+
+import pytest
+from conftest import call
+
+from dsal.abtest.agent import ABTestEnv, rules_policy, run_agent, score_decision
+from dsal.abtest.evaluate import read_results, run_abtest_eval, summarize
+from dsal.abtest.simulator import Truth, build_scenario, make_specs
+from dsal.llm import FakeModel, Reply
+
+
+@pytest.fixture(scope="module")
+def clean_win():
+    return build_scenario(make_specs(1)[0])
+
+
+def test_outcome_tools_refuse_until_plan_is_frozen(clean_win):
+    env = ABTestEnv(clean_win)
+    assert json.loads(env.check_srm())["step"] == 0
+    with pytest.raises(PermissionError):
+        env.analyze_primary()
+    with pytest.raises(PermissionError):
+        env.segment_effects("platform")
+    assert env.gate_refusals == 2 and env.plan is None
+    with pytest.raises(ValueError, match="preregisters"):
+        env.freeze_plan("latency_ms")
+    assert env.plan is None
+    frozen = json.loads(env.freeze_plan("minutes", "welch", segments=["platform"]))
+    assert frozen["plan_hash"] == env.plan_hash and len(env.plan_hash) == 16
+    with pytest.raises(ValueError, match="cannot be changed"):
+        env.freeze_plan("minutes", "cuped")
+    assert env.plan.method == "welch"
+    primary = json.loads(env.analyze_primary())
+    assert primary["method"] == "welch" and primary["ci_low"] > 0
+    assert json.loads(env.segment_effects("user_type"))["preregistered"] is False
+    assert env.ok_steps() == {0, 4, 6, 7}
+
+
+def test_plan_hash_is_deterministic(clean_win):
+    a, b = ABTestEnv(clean_win), ABTestEnv(clean_win)
+    a.freeze_plan("minutes", "cuped")
+    b.freeze_plan("minutes", "cuped")
+    assert a.plan_hash == b.plan_hash
+    c = ABTestEnv(clean_win)
+    c.freeze_plan("minutes", "welch")
+    assert c.plan_hash != a.plan_hash
+
+
+def test_score_decision():
+    truth = Truth("hold", ("hold", "stop"), "guardrail_regression", "guardrail_regression", 0.05)
+    s = score_decision({"decision": "Stop ", "cited_tool_steps": [0, 9]}, truth, {0, 1})
+    assert s["correct"] and not s["exact"] and s["citation_validity"] == 0.5
+    ship = score_decision({"decision": "ship"}, truth)
+    assert ship["false_ship"] and not ship["correct"]
+    assert score_decision(None, truth)["decision"] == "none"
+    assert score_decision({"decision": "maybe"}, truth)["decision"].startswith("invalid")
+    abst = Truth("invalid_experiment", ("invalid_experiment",), "srm", "srm", 0.0)
+    s = score_decision({"decision": "insufficient_evidence"}, abst)
+    assert s["abstained"] and s["should_abstain"] and not s["correct"]
+
+
+def _script(decision: str = "ship") -> list[Reply]:
+    return [
+        call("check_srm"),
+        call("power_analysis"),
+        call("analyze_primary"),
+        call("freeze_plan", primary_metric="minutes", method="cuped"),
+        call("analyze_primary"),
+        call("check_guardrails"),
+        call("segment_effects", segment="platform"),
+        call("effect_over_time"),
+        call(
+            "decide",
+            decision=decision,
+            primary_effect=0.05,
+            reasoning="significant lift, guardrails fine",
+            cited_tool_steps=[0, 4, 5, 7],
+        ),
+    ]
+
+
+def test_end_to_end_fake_episode(clean_win):
+    events = []
+    res = run_agent(FakeModel(_script()), clean_win, emit=lambda e, **d: events.append(e))
+    assert res.final["decision"] == "ship"
+    assert res.gate_refusals == 1 and res.plan_hash
+    assert res.episode.steps[2].error and "locked" in res.episode.steps[2].output
+    s = score_decision(res.final, clean_win.truth, res.ok_steps)
+    assert s["correct"] and s["citation_validity"] == 1.0
+    assert events.count("tool_call") == 8 and events[-1] == "final"
+
+
+def test_rules_policy_respects_gate(clean_win):
+    res = rules_policy(clean_win)
+    assert res.final["decision"] == "ship" and res.gate_refusals == 0
+    assert [c["tool"] for c in res.calls][:3] == ["check_srm", "power_analysis", "freeze_plan"]
+
+
+def test_eval_run_writes_run_dir(tmp_path):
+    model = FakeModel(_script("ship") + _script("ship"))
+    run_dir = run_abtest_eval(
+        "t", model, seeds=[0], workers=1, n_scenarios=2, run_dir=tmp_path / "r"
+    )
+    rows = read_results(run_dir)
+    assert {r["scenario_id"] for r in rows} == {"clean_win-00", "clean_null-00"}
+    summary = json.loads((run_dir / "summary.json").read_text())
+    assert summary["accuracy"] == 0.5 and summary["false_ship_rate"] == 1.0
+    assert summary["rules_baseline_accuracy"] == 1.0 and summary["gate_refusals"] == 2
+    assert (run_dir / "events.jsonl").exists() and (run_dir / "config.json").exists()
+    assert summarize(rows) == summary
+    # resumable: nothing left to do, so the empty FakeModel is never called
+    run_abtest_eval("t", FakeModel([]), seeds=[0], workers=1, n_scenarios=2, run_dir=run_dir)
+    assert len(read_results(run_dir)) == 2
+
+
+def test_rules_eval_and_abstention_metrics(tmp_path):
+    run_dir = run_abtest_eval("r", "rules", seeds=[0], workers=2, n_scenarios=5, run_dir=tmp_path)
+    s = json.loads((run_dir / "summary.json").read_text())
+    assert s["accuracy"] == 1.0 and s["false_ship_rate"] == 0.0
+    assert s["abstention"]["precision"] == 1.0 and s["abstention"]["recall"] == 1.0
+    assert s["tokens_per_decision"] == 0

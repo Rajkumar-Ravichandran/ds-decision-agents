@@ -4,7 +4,4 @@ __pycache__/
 .env
 .pytest_cache/
 .ruff_cache/
-data/*.duckdb
-data/*.duckdb.wal
-data/ground_truth.json
-runs/
+*.log

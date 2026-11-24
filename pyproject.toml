@@ -18,13 +18,18 @@ dependencies = [
     "scipy>=1.17.1",
     "statsmodels>=0.15.0",
     "mcp>=1.2",
+    "fastapi>=0.115",
 ]
 
 [project.scripts]
 dsal = "dsal.cli:app"
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
 
 [build-system]
 requires = ["hatchling"]

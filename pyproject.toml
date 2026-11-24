@@ -17,6 +17,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "scipy>=1.17.1",
     "statsmodels>=0.15.0",
+    "mcp>=1.2",
 ]
 
 [project.scripts]

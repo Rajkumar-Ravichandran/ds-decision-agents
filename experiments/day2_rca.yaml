@@ -1,0 +1,19 @@
+# Day 2 metric investigation (ROADMAP 2.2). Each entry maps to dsal.rca.evaluate.run_rca_eval.
+# 40 scenarios (7 families, round-robin) built from scenario_seed; agent seeds vary the model only.
+# The critic is a post-hoc pass, so every agent run is scored with and without it on the same
+# episodes; `critic` picks the primary score and the other appears under summary.critic.
+defaults:
+  model: ollama_chat/qwen3.5:9b
+  temperature: 0.7
+  seeds: [0, 1]
+  n_scenarios: 40
+  scenario_seed: 0
+  workers: 2
+  max_steps: 20
+
+runs:
+  # Floor: significance test, then the single top contributor; deterministic, so one seed suffices.
+  - {name: rca-baseline, mode: baseline, seeds: [0]}
+  # Agent with the evidence critic (primary) and the same episodes scored without it.
+  - {name: rca-qwen9b-critic, mode: agent, critic: true}
+  - {name: rca-qwen9b-nocritic, mode: agent, critic: false}

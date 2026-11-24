@@ -1,0 +1,19 @@
+# Day 2 causal agent runs (ROADMAP 2.3). Each entry is one call to
+# dsal.causal.evaluate.run_causal_eval(name, model, seeds, workers, n_scenarios).
+# Scenarios: 40 synthetic questions, 5 per family (randomized, observed_confounding, did_valid,
+# did_violated, instrument, weak_instrument, unobserved_confounding, collider_trap), scenario_seed 0.
+# Questions: does the LLM beat regression-on-everything, and does it beat hand-written design
+# rules on the one family that needs reading the assignment story (unobserved_confounding)?
+defaults:
+  n_scenarios: 40
+  scenario_seed: 0
+  seeds: [0, 1]
+  workers: 2
+  max_steps: 12
+
+runs:
+  # The agent: chooses a strategy or abstains; deterministic tools estimate.
+  - {name: causal-agent-qwen3.5-9b, model: ollama_chat/qwen3.5:9b, temperature: 0.0}
+  # Non-LLM baselines (deterministic, so seeds only check reproducibility).
+  - {name: causal-baseline-adjust-all, model: "baseline:adjust_all"}
+  - {name: causal-baseline-design-rules, model: "baseline:design_rules"}

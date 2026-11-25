@@ -48,6 +48,8 @@ Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and 
 | Causal | Regress on all pre-treatment covariates | 37.5% (22.5-52.5) |
 | Causal | Hand-written design rules | 87.5% (77.5-97.5); misses only unobserved confounding, which is signalled in the narrative, not the data |
 
+LLM results (Qwen3.5 9B): experimentation 82.2% with 0 false ships; causal 40/40; investigation 50.0% exact match, winning on data issues and expected seasonality where the baseline scores 0. Write-up: [docs/02-decision-agents.md](docs/02-decision-agents.md).
+
 ## Layout
 
 ```

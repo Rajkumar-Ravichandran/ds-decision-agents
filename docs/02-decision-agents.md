@@ -71,6 +71,22 @@ outcomes in 45 of 45 runs.
   first, then let the LLM decide the judgment calls (is this expected, is this a data problem, is
   the decomposition telling a mix story). That is a concrete, testable next step.
 - **Two causes defeat both.** Each finds one cause and stops.
+
+### Follow-up: the hybrid, scored on the same 40 scenarios
+
+`src/dsal/rca/hybrid.py` merges the two per scenario: a data issue reported by the agent wins;
+otherwise a change the deterministic test calls insignificant is noise; otherwise the agent decides
+whether a real change was expected, and the rules supply the root causes.
+
+| | Rules | LLM | Hybrid |
+|---|---|---|---|
+| Exact match | 57.5% | 50.0% | **85.0%** |
+| Root-cause precision / recall | 0.83 / 0.83 | 0.67 / 0.57 | **1.00 / 0.83** |
+
+The hybrid is perfect on six of seven families and still 0/6 on two causes. **Caveat:** the merge
+rule was designed after looking at these results, so 85% is in-sample. An out-of-sample check on a
+fresh set of 40 scenarios (`experiments/run_hybrid_validation.sh`) is queued; only that number should
+be quoted.
 - **The critic barely fired:** it dropped 1 of 31 claims. The agent rarely asserts something no tool
   output supports; it more often stops investigating too early.
 

@@ -23,6 +23,7 @@ import numpy as np
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
 from dsal.rca.agent import RCAResult, baseline_report, investigate
+from dsal.rca.baselines import multi_cause_report
 from dsal.rca.scenarios import Scenario, Truth, build_scenarios
 from dsal.stats import item_bootstrap
 from dsal.tracing import EventLog
@@ -113,15 +114,16 @@ def run_rca_eval(
     max_steps: int = 20,
     runs_dir: Path | None = None,
 ) -> Path:
-    """Run `mode` ("agent" or "baseline") over the scenarios; resumable by (scenario, seed)."""
-    if mode not in ("agent", "baseline"):
-        raise ValueError("mode must be 'agent' or 'baseline'")
+    """Run `mode` ("agent", "baseline", or "baseline_multi") over the scenarios; resumable by
+    (scenario, seed)."""
+    if mode not in ("agent", "baseline", "baseline_multi"):
+        raise ValueError("mode must be 'agent', 'baseline', or 'baseline_multi'")
     chat: ChatModel | None = None
     if mode == "agent":
         chat = LiteLLMModel(model, temperature=temperature) if isinstance(model, str) else model
     cfg = RCARunConfig(
         name=name,
-        model=chat.name if chat else "baseline",
+        model=chat.name if chat else mode,
         mode=mode,
         critic=critic,
         seeds=list(seeds),
@@ -143,7 +145,7 @@ def run_rca_eval(
         emit = log.bind(item_id=sc.id, seed=seed)
         t0 = time.perf_counter()
         if chat is None:
-            report = baseline_report(sc)
+            report = multi_cause_report(sc) if mode == "baseline_multi" else baseline_report(sc)
             res = RCAResult(report, report)
             emit("final", arguments=report)
         else:

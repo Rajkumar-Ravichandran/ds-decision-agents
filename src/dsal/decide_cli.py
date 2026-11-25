@@ -69,6 +69,9 @@ def rca(
     baseline: bool = typer.Option(
         False, help="Deterministic significance + top-contributor baseline"
     ),
+    multi: bool = typer.Option(
+        False, help="With --baseline: flag every slice that stands out within its dimension"
+    ),
     critic: bool = typer.Option(True, help="Score the critic-checked report as primary"),
     seeds: str = typer.Option("0"),
     n: int = typer.Option(40, help="Scenarios."),
@@ -84,7 +87,7 @@ def rca(
         _seeds(seeds),
         workers,
         n,
-        mode="baseline" if baseline else "agent",
+        mode=("baseline_multi" if multi else "baseline") if baseline else "agent",
         critic=critic,
     )
     console.print_json(data=json.loads((run_dir / "summary.json").read_text()))

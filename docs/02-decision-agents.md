@@ -84,9 +84,35 @@ whether a real change was expected, and the rules supply the root causes.
 | Root-cause precision / recall | 0.83 / 0.83 | 0.67 / 0.57 | **1.00 / 0.83** |
 
 The hybrid is perfect on six of seven families and still 0/6 on two causes. **Caveat:** the merge
-rule was designed after looking at these results, so 85% is in-sample. An out-of-sample check on a
-fresh set of 40 scenarios (`experiments/run_hybrid_validation.sh`) is queued; only that number should
-be quoted.
+rule was designed after looking at these results, so 85% is in-sample.
+
+### Follow-up: a deterministic fix for two causes
+
+The single top-contributor rule can only ever name one cause. `src/dsal/rca/baselines.py` instead
+flags slices that **stand out within their own dimension**: a slice that caused the change moved
+far more than its siblings, while spillover from a cause in another dimension moves all values of a
+dimension about equally. A candidate must exceed its siblings' median change by at least 10 points
+and by at least half as much as the strongest candidate. Rate metrics keep the old rule.
+
+Thresholds were chosen after inspecting scenario sets 0 and 1; scenario sets 5-9 (200 scenarios)
+were never looked at before this check:
+
+| Family (scenario sets 5-9) | Top contributor | Multi-cause |
+|---|---|---|
+| two causes | 0/30 | **30/30** |
+| single-slice drop, rate change, mix shift, noise | 115/115 | 115/115 |
+| data quality, expected seasonality | 0/55 | 0/55 |
+| **overall** | 57.5% | **72.5%** |
+
+The remaining misses are exactly the judgment families, where the LLM was perfect. Using the
+multi-cause rules inside the hybrid gives **40/40 on the original scenarios, with root-cause
+precision and recall of 1.0**, but the LLM half of that number is in-sample. The deciding check is
+`experiments/run_hybrid_validation.sh`, on scenario set 10, which no tuning has touched; it needs the
+local model and runs on the next machine.
+
+What this says about the benchmark: rca's arithmetic families are solvable by careful deterministic
+analysis, so the signal that separates agents is the judgment families (expected changes, data
+issues). StatArena's rca reward should weight those families more, or add harder judgment cases.
 - **The critic barely fired:** it dropped 1 of 31 claims. The agent rarely asserts something no tool
   output supports; it more often stops investigating too early.
 

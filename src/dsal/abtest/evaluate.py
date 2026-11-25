@@ -17,13 +17,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from dsal.abtest.agent import AgentRun, rules_policy, run_agent, score_decision
+from dsal.abtest.simulator import ScenarioSpec, build_scenario, make_specs
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
 from dsal.stats import item_bootstrap, wilson
 from dsal.tracing import EventLog
-
-from dsal.abtest.agent import AgentRun, rules_policy, run_agent, score_decision
-from dsal.abtest.simulator import ScenarioSpec, build_scenario, make_specs
 
 RUNS_DIR = DATA_HOME / "runs"
 

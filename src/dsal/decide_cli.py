@@ -31,9 +31,8 @@ def abtest(
     workers: int = typer.Option(4),
 ) -> None:
     """Experimentation agent: preregister, analyze, decide; graded against known true effects."""
-    from dsal.llm import default_model
-
     from dsal.abtest.evaluate import run_abtest_eval
+    from dsal.llm import default_model
 
     run_dir = run_abtest_eval(name, model or default_model(), _seeds(seeds), workers, n)
     console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
@@ -50,9 +49,8 @@ def causal(
     workers: int = typer.Option(4),
 ) -> None:
     """Causal agent: choose an identification strategy or abstain; graded against known SCMs."""
-    from dsal.llm import default_model
-
     from dsal.causal.evaluate import run_causal_eval
+    from dsal.llm import default_model
 
     run_dir = run_causal_eval(name, model or default_model(), _seeds(seeds), workers, n)
     console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
@@ -72,7 +70,6 @@ def rca(
 ) -> None:
     """Metric investigation agent: is the change real, expected, or a data issue, and why."""
     from dsal.llm import default_model
-
     from dsal.rca.evaluate import run_rca_eval
 
     run_dir = run_rca_eval(

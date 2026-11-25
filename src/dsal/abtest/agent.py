@@ -15,12 +15,12 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
-
-from dsal.abtest import analysis as an
-from dsal.abtest.simulator import ABSTAIN, DECISIONS, Scenario, Truth
 from dsal.agent_loop import Episode, Tool, run_tool_agent
 from dsal.llm import ChatModel
 from dsal.tracing import Emit, null_emit
+
+from dsal.abtest import analysis as an
+from dsal.abtest.simulator import ABSTAIN, DECISIONS, Scenario, Truth
 
 SYSTEM = """You are an experimentation analyst deciding whether to ship an A/B-tested change.
 You never compute statistics yourself: every number you use must come from a tool output, and you

@@ -17,13 +17,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from dsal.llm import ChatModel, LiteLLMModel
+from dsal.paths import DATA_HOME
+from dsal.stats import item_bootstrap
+from dsal.tracing import Emit, EventLog
 
 from dsal.causal.agent import BASELINES, CausalResult, Conclusion, run_baseline, run_causal_agent
 from dsal.causal.simulator import ADJUSTMENT_STRATEGIES, Scenario, Truth, generate_scenarios
-from dsal.evals.stats import item_bootstrap
-from dsal.llm import ChatModel, LiteLLMModel
-from dsal.tracing import Emit, EventLog
-from dsal.warehouse import DATA_HOME
 
 RUNS_DIR = DATA_HOME / "runs"
 STRATEGY_OK = ("ok", "missing_estimate", "ci_miss")

@@ -16,12 +16,12 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
-
 from dsal.agent_loop import Episode, Tool, ToolStep, run_tool_agent
-from dsal.causal import estimators as est
-from dsal.causal.simulator import STRATEGIES, Scenario
 from dsal.llm import ChatModel
 from dsal.tracing import Emit, null_emit
+
+from dsal.causal import estimators as est
+from dsal.causal.simulator import STRATEGIES, Scenario
 
 BASELINES = ("adjust_all", "design_rules")
 STRATEGY_ALIASES = {

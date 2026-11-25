@@ -1,12 +1,12 @@
 import json
 
 import pytest
-from conftest import call
+from dsal.llm import FakeModel, Reply
+from dsal.testing import call
 
 from dsal.abtest.agent import ABTestEnv, rules_policy, run_agent, score_decision
 from dsal.abtest.evaluate import read_results, run_abtest_eval, summarize
 from dsal.abtest.simulator import Truth, build_scenario, make_specs
-from dsal.llm import FakeModel, Reply
 
 
 @pytest.fixture(scope="module")

@@ -1,0 +1,60 @@
+# ds-decision-agents
+
+Three agents where statistical judgment is the hard part, each graded against a simulator that knows
+the true answer. The rule throughout: **the LLM never computes statistics.** It plans, chooses, and
+explains; deterministic, tested code computes every number, and every claim must cite a tool output.
+
+| Agent | Question it answers | Simulator traps |
+|---|---|---|
+| Experimentation (`abtest`) | Ship, hold, stop, insufficient evidence, or invalid experiment? | Sample ratio mismatch, underpowered tests, guardrail regressions, novelty effects, Simpson's paradox, peeking |
+| Metric investigation (`rca`) | Is the change real, expected, or a data issue, and what caused it? | Mix shift vs. rate change, two simultaneous causes, expected seasonality, missing data loads, pure noise |
+| Causal inference (`causal`) | Which identification strategy is valid, and what is the effect, or should it abstain? | Observed and unobserved confounding, parallel-trend violations, weak instruments, collider adjustment |
+
+Guardrails built in: a preregistration gate (A/B outcome tools are locked until the analysis plan is
+frozen and hashed), a deterministic critic that drops root-cause claims no tool output supports, and
+grounding checks that an estimate was copied from the cited estimator call.
+
+Part of a three-project set built on [ds-agent-core](../ds-agent-core):
+[ds-analytics-agent](../ds-analytics-agent), this one, and [statarena](../statarena), which packages
+these simulators as a benchmark and RL environment.
+
+## Setup
+
+Keep `ds-agent-core` next to this folder, then:
+
+```bash
+uv sync && uv run pytest -q          # offline tests, no model needed
+ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `decide abtest --name RUN [--model rules]` | Experimentation agent over 45 scenarios (5 per trap family); `rules` runs the decision-tree reference |
+| `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
+| `decide causal --name RUN [--model baseline:design_rules]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules` |
+| `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
+
+Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
+`summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.
+
+## Baselines (no LLM)
+
+| Agent | Baseline | Score |
+|---|---|---|
+| Experimentation | Reference decision tree | 45/45 (an upper bound: the scenarios were built around it) |
+| Metric investigation | Significance test + top contributor | 57.5% exact match (95% CI 42.5-72.5); flags 55% of expected seasonal changes as incidents; finds 0 of 5 data issues |
+| Causal | Regress on all pre-treatment covariates | 37.5% (22.5-52.5) |
+| Causal | Hand-written design rules | 87.5% (77.5-97.5); misses only unobserved confounding, which is signalled in the narrative, not the data |
+
+## Layout
+
+```
+src/dsal/
+  abtest/       simulator, stats tools, analysis layer, gated agent, evaluation
+  rca/          scenario generator, decomposition tools, agent with critic, evaluation
+  causal/       SCM simulator, estimators and diagnostics, agent, grounded scoring
+  decide_cli.py the `decide` command
+experiments/    run descriptions and the run queue
+```

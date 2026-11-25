@@ -14,9 +14,10 @@ from typing import Any
 
 from dsal.agent_loop import Episode, Tool, ToolStep, run_tool_agent
 from dsal.llm import ChatModel
+from dsal.tracing import Emit, null_emit
+
 from dsal.rca import tools as T
 from dsal.rca.scenarios import ALPHA, DIMENSIONS, MECHANISMS, METRICS, RATE_METRICS, Scenario
-from dsal.tracing import Emit, null_emit
 
 SYSTEM = f"""You investigate changes in business metrics. Tools compute every number; never compute \
 statistics yourself, and base every claim on a tool output.

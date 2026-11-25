@@ -1,6 +1,6 @@
 """Run the experimentation agent over simulated scenarios, with traces and a summary.
 
-Same run-directory layout as dsal.evals.runner (config.json, results.jsonl, events.jsonl,
+Same run-directory layout as the analytics runner (ds-analytics-agent) (config.json, results.jsonl, events.jsonl,
 summary.json). Scenarios are fixed by `scenario_seed`; `seeds` are model sampling seeds. The rules
 baseline is scored on every scenario for comparison. model="rules" runs the baseline alone.
 """
@@ -17,13 +17,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from dsal.llm import ChatModel, LiteLLMModel
+from dsal.paths import DATA_HOME
+from dsal.stats import item_bootstrap, wilson
+from dsal.tracing import EventLog
 
 from dsal.abtest.agent import AgentRun, rules_policy, run_agent, score_decision
 from dsal.abtest.simulator import ScenarioSpec, build_scenario, make_specs
-from dsal.evals.stats import item_bootstrap, wilson
-from dsal.llm import ChatModel, LiteLLMModel
-from dsal.tracing import EventLog
-from dsal.warehouse import DATA_HOME
 
 RUNS_DIR = DATA_HOME / "runs"
 

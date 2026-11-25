@@ -3,7 +3,7 @@
 The critic is a post-hoc pass, so every agent run is scored both before and after it on the same
 episodes (a perfectly paired comparison); `critic` only picks which one is the primary score.
 A run directory holds config.json, results.jsonl, events.jsonl, and summary.json, like
-dsal.evals.runner.
+the analytics runner (ds-analytics-agent).
 """
 
 from __future__ import annotations
@@ -19,13 +19,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
-from dsal.evals.stats import item_bootstrap
 from dsal.llm import ChatModel, LiteLLMModel
+from dsal.paths import DATA_HOME
+from dsal.stats import item_bootstrap
+from dsal.tracing import EventLog
+
 from dsal.rca.agent import RCAResult, baseline_report, investigate
 from dsal.rca.scenarios import Scenario, Truth, build_scenarios
-from dsal.tracing import EventLog
-from dsal.warehouse import DATA_HOME
 
 RUNS_DIR = DATA_HOME / "runs"
 

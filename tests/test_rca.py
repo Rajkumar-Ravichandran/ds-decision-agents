@@ -2,10 +2,10 @@ import json
 
 import numpy as np
 import pytest
-from conftest import call
-
 from dsal.agent_loop import ToolStep
 from dsal.llm import FakeModel, Reply, ToolCall
+from dsal.testing import call
+
 from dsal.rca import tools as T
 from dsal.rca.agent import baseline_report, check_claim, critique, evidence_map, investigate
 from dsal.rca.evaluate import read_results, run_rca_eval, score_report, summarize

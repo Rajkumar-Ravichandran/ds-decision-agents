@@ -1,14 +1,14 @@
 import json
 
 import pytest
-from conftest import call
+from dsal.llm import FakeModel
+from dsal.testing import call
+from dsal.tracing import read_events
 
 from dsal.causal import estimators as E
 from dsal.causal.agent import CausalTools, parse_conclusion, run_baseline, run_causal_agent
 from dsal.causal.evaluate import read_results, run_causal_eval, score_conclusion, summarize
 from dsal.causal.simulator import Truth, make_scenario
-from dsal.llm import FakeModel
-from dsal.tracing import read_events
 
 ADJ_TRUTH = Truth(5.0, "ATE", True, ["regression_adjustment", "ipw"], ["x1", "x2"], ["c"])
 RESULTS = [

@@ -1,0 +1,91 @@
+"""The `decide` command: run and summarize the statistical decision agents."""
+
+from __future__ import annotations
+
+import json
+
+import typer
+from dotenv import load_dotenv
+from rich.console import Console
+
+load_dotenv()
+app = typer.Typer(
+    no_args_is_help=True,
+    help="Statistical decision agents: experimentation, metric investigation, causal inference.",
+)
+console = Console()
+
+
+def _seeds(text: str) -> list[int]:
+    return [int(x) for x in text.split(",")]
+
+
+@app.command("abtest")
+def abtest(
+    name: str = typer.Option(..., help="Run name (directory under the runs folder)."),
+    model: str = typer.Option(
+        None, help="LiteLLM model, or 'rules' for the decision-tree baseline"
+    ),
+    seeds: str = typer.Option("0"),
+    n: int = typer.Option(45, help="Scenarios."),
+    workers: int = typer.Option(4),
+) -> None:
+    """Experimentation agent: preregister, analyze, decide; graded against known true effects."""
+    from dsal.llm import default_model
+
+    from dsal.abtest.evaluate import run_abtest_eval
+
+    run_dir = run_abtest_eval(name, model or default_model(), _seeds(seeds), workers, n)
+    console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
+
+
+@app.command("causal")
+def causal(
+    name: str = typer.Option(..., help="Run name (directory under the runs folder)."),
+    model: str = typer.Option(
+        None, help="LiteLLM model, or baseline:adjust_all / baseline:design_rules"
+    ),
+    seeds: str = typer.Option("0"),
+    n: int = typer.Option(40, help="Scenarios."),
+    workers: int = typer.Option(4),
+) -> None:
+    """Causal agent: choose an identification strategy or abstain; graded against known SCMs."""
+    from dsal.llm import default_model
+
+    from dsal.causal.evaluate import run_causal_eval
+
+    run_dir = run_causal_eval(name, model or default_model(), _seeds(seeds), workers, n)
+    console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
+
+
+@app.command("rca")
+def rca(
+    name: str = typer.Option(..., help="Run name (directory under the runs folder)."),
+    model: str = typer.Option(None, help="LiteLLM model; ignored with --baseline"),
+    baseline: bool = typer.Option(
+        False, help="Deterministic significance + top-contributor baseline"
+    ),
+    critic: bool = typer.Option(True, help="Score the critic-checked report as primary"),
+    seeds: str = typer.Option("0"),
+    n: int = typer.Option(40, help="Scenarios."),
+    workers: int = typer.Option(4),
+) -> None:
+    """Metric investigation agent: is the change real, expected, or a data issue, and why."""
+    from dsal.llm import default_model
+
+    from dsal.rca.evaluate import run_rca_eval
+
+    run_dir = run_rca_eval(
+        name,
+        model or default_model(),
+        _seeds(seeds),
+        workers,
+        n,
+        mode="baseline" if baseline else "agent",
+        critic=critic,
+    )
+    console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
+
+
+if __name__ == "__main__":
+    app()

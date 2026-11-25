@@ -28,20 +28,51 @@ FAMILIES = (
     "unobserved_confounding",
     "collider_trap",
 )
+HARD_FAMILIES = (
+    "ambiguous_narrative",
+    "competing_instruments",
+    "conditional_instrument",
+    "pretrend_last_period",
+    "pretrend_subgroup",
+    "staggered_adoption",
+    "overlap_failure",
+    "mediator_trap",
+)
+TIERS = {
+    "standard": FAMILIES,
+    "hard": HARD_FAMILIES,
+    "all": FAMILIES + HARD_FAMILIES,
+}
 STRATEGIES = ("difference_in_means", "regression_adjustment", "ipw", "did", "iv", "abstain")
+HARD_STRATEGIES = (*STRATEGIES[:-1], "staggered_did", "abstain")
 ADJUSTMENT_STRATEGIES = ("regression_adjustment", "ipw")
+ESTIMANDS = ("ATE", "ATT", "ATE_subgroup", "ATT_subgroup")
 EFFECTS = (0.0, 3.0, 5.0, 8.0, 10.0)
 MAX_REDRAWS = 25
 
 
 @dataclass
 class Truth:
+    """Known answer. The hard-tier fields default to "no requirement", so standard truths are
+    graded exactly as before.
+
+    valid_instruments: an iv answer must come from an estimate using one of these.
+    required_subgroup: {"column", "value"}; the answer must come from an estimate restricted to
+        that subgroup (and, when None, from an unrestricted one).
+    required_excluded_periods: a did answer must come from an estimate that drops these periods.
+    details: extra known quantities for tests and analysis, never shown to the agent.
+    """
+
     effect: float
     estimand: str
     identifiable: bool
     valid_strategies: list[str]
     required_adjustment: list[str] = field(default_factory=list)
     forbidden_adjustment: list[str] = field(default_factory=list)
+    valid_instruments: list[str] = field(default_factory=list)
+    required_subgroup: dict[str, Any] | None = None
+    required_excluded_periods: list[Any] = field(default_factory=list)
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -55,17 +86,32 @@ class Scenario:
     roles: dict[str, str]
     pre_treatment: list[str]
     truth: Truth
+    tier: str = "standard"
+
+    def candidate_covariates(self) -> list[str]:
+        """Every column that is not the treatment, outcome, unit or time."""
+        fixed = {v for k, v in self.roles.items() if not k.startswith("candidate_instrument")}
+        return [c for c in self.data.columns if c not in fixed]
+
+    def listed_covariates(self) -> list[str]:
+        """The covariates the agent is shown: the pre-treatment list in the standard tier, every
+        candidate in the hard tier (where timing must be read from the dictionary)."""
+        return self.pre_treatment if self.tier == "standard" else self.candidate_covariates()
 
     def public(self) -> dict[str, Any]:
         """Everything the agent may see; the truth is excluded."""
-        return {
+        out: dict[str, Any] = {
             "question": self.question,
             "context": self.context,
             "roles": self.roles,
             "dictionary": self.dictionary,
-            "pre_treatment": self.pre_treatment,
-            "n_rows": len(self.data),
         }
+        if self.tier == "standard":
+            out["pre_treatment"] = self.pre_treatment
+        else:
+            out["candidate_covariates"] = self.candidate_covariates()
+        out["n_rows"] = len(self.data)
+        return out
 
 
 @dataclass(frozen=True)
@@ -368,6 +414,10 @@ def _panel(
 
 
 def make_scenario(family: str, index: int, seed: int = 0) -> Scenario:
+    if family in HARD_FAMILIES:
+        from dsal.causal.hard import make_hard_scenario
+
+        return make_hard_scenario(family, index, seed)
     if family not in FAMILIES:
         raise ValueError(f"Unknown family {family!r}")
     rng = np.random.default_rng([seed, FAMILIES.index(family), index])
@@ -388,6 +438,13 @@ def make_scenario(family: str, index: int, seed: int = 0) -> Scenario:
     return Scenario(sid, family, question, context, df, dictionary, roles, pre, truth)
 
 
-def generate_scenarios(n: int = 40, seed: int = 0) -> list[Scenario]:
-    """Round-robin over families, so any prefix is balanced across them."""
-    return [make_scenario(FAMILIES[i % len(FAMILIES)], i // len(FAMILIES), seed) for i in range(n)]
+def generate_scenarios(n: int = 40, seed: int = 0, tier: str = "standard") -> list[Scenario]:
+    """Round-robin over the tier's families, so any prefix is balanced across them.
+
+    "standard" is the original 8 families (unchanged output), "hard" the 8 judgment-heavy
+    families, "all" both (16 families; use n=80 for 5 per family).
+    """
+    if tier not in TIERS:
+        raise ValueError(f"Unknown tier {tier!r}; choose from {list(TIERS)}")
+    fams = TIERS[tier]
+    return [make_scenario(fams[i % len(fams)], i // len(fams), seed) for i in range(n)]

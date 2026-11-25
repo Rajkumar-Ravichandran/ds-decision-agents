@@ -4,7 +4,13 @@ Every tool result gets a step number and is recorded, so the evaluator can check
 in the conclusion were copied from a tool and that the cited steps exist. Two non-LLM baselines
 use the same tools: `adjust_all` (regression on every pre-treatment covariate) and
 `design_rules` (DiD or IV when the data has that shape, gated on the pre-trend test or first-stage
-F, otherwise regression adjustment).
+F, otherwise regression adjustment). On the hard tier the same rules use every candidate covariate,
+pick the candidate instrument with the strongest first stage, and fall back to two-way fixed
+effects when adoption is staggered.
+
+Hard-tier scenarios get an extended prompt, extra tools, and an `estimand` field in conclude; the
+same toolset is exposed for every hard scenario, so which tools are present gives no hint about the
+answer. Standard-tier prompts, tools and schemas are unchanged.
 """
 
 from __future__ import annotations
@@ -16,10 +22,11 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from dsal.agent_loop import Episode, Tool, ToolStep, run_tool_agent
 from dsal.causal import estimators as est
-from dsal.causal.simulator import STRATEGIES, Scenario
+from dsal.causal.simulator import ESTIMANDS, HARD_STRATEGIES, STRATEGIES, Scenario
 from dsal.llm import ChatModel
 from dsal.tracing import Emit, null_emit
 
@@ -39,6 +46,12 @@ STRATEGY_ALIASES = {
     "two_sls": "iv",
     "instrumental_variables": "iv",
     "none": "abstain",
+    "twfe": "did",
+    "two_way_fixed_effects": "did",
+    "staggered": "staggered_did",
+    "callaway_santanna": "staggered_did",
+    "callaway_sant_anna": "staggered_did",
+    "group_time_did": "staggered_did",
 }
 
 SYSTEM = """You are a careful causal inference analyst. You answer one causal question about a \
@@ -65,12 +78,55 @@ pre-trends, or a weak instrument.
 - Abstaining when warranted is a correct answer; a confident wrong estimate is the worst outcome.
 - Finish by calling conclude. When you abstain, omit estimate, ci_low and ci_high."""
 
+SYSTEM_HARD = (
+    SYSTEM
+    + """
+
+Additional rules for this dataset:
+- describe_data lists candidate_covariates: every column other than the treatment, outcome, unit \
+and time. It is not a list of safe controls. When each variable was measured is stated in the data \
+dictionary; read it before adjusting for anything.
+- Answer the question that was asked. For a total effect, do not adjust for anything the treatment \
+itself changes.
+- Sample restrictions: naive_difference, regression_adjustment, ipw, balance_check, did_estimate \
+and pretrend_test accept subgroup_column and subgroup_value; did_estimate and pretrend_test also \
+accept exclude_periods. A restriction changes what is estimated: when your estimate comes from a \
+subgroup, set estimand to ATE_subgroup or ATT_subgroup and name the subgroup in your reasoning. \
+Restrict only when the effect for that subgroup answers the question, and drop periods only for a \
+reason you can state from the description.
+- staggered_did: panel data where units start treatment in different periods. It compares each \
+adoption cohort with never-treated units (group-time DiD) and averages over treated unit-periods. \
+On such data did_estimate returns the two-way fixed-effects coefficient.
+- instrument_diagnostics compares candidate instruments: first stage, balance on observed \
+covariates, each instrument's own estimate, and an over-identification test. A strong first stage \
+does not make an instrument valid: it must also be as good as randomly assigned (possibly given \
+covariates you pass) and affect the outcome only through the treatment.
+- overlap_by_group shows the treated share and propensity range within each value of a segment \
+column. Where a segment has almost no treated or almost no untreated units, its effect is not \
+identified from these data.
+- In conclude, set estimand to ATE, ATT, ATE_subgroup or ATT_subgroup; omit it when abstaining."""
+)
+
 _COVARIATES = {
     "type": "array",
     "items": {"type": "string"},
     "description": "Column names to adjust for.",
 }
 _INSTRUMENT = {"type": "string", "description": "Column to use as the instrument."}
+_SUBGROUP = {
+    "subgroup_column": {
+        "type": "string",
+        "description": "Optional: restrict to rows where this column equals subgroup_value.",
+    },
+    "subgroup_value": {"type": "number", "description": "Value of subgroup_column to keep."},
+}
+_EXCLUDE = {
+    "exclude_periods": {
+        "type": "array",
+        "items": {"type": "integer"},
+        "description": "Optional: periods to drop from the panel.",
+    }
+}
 
 CONCLUDE_PARAMS = {
     "type": "object",
@@ -85,6 +141,18 @@ CONCLUDE_PARAMS = {
     },
     "required": ["strategy", "reasoning", "cited_tool_steps"],
 }
+CONCLUDE_PARAMS_HARD = {
+    **CONCLUDE_PARAMS,
+    "properties": {
+        **CONCLUDE_PARAMS["properties"],
+        "strategy": {"type": "string", "enum": list(HARD_STRATEGIES)},
+        "estimand": {
+            "type": "string",
+            "enum": list(ESTIMANDS),
+            "description": "Population the estimate is for. Omit when abstaining.",
+        },
+    },
+}
 
 
 @dataclass
@@ -96,6 +164,7 @@ class Conclusion:
     adjustment_set: list[str] = field(default_factory=list)
     reasoning: str = ""
     cited_tool_steps: list[int] = field(default_factory=list)
+    estimand: str | None = None
 
 
 @dataclass
@@ -145,7 +214,7 @@ def normalize_strategy(s: Any) -> str | None:
         return None
     key = str(s).strip().lower().replace("-", "_").replace(" ", "_")
     key = STRATEGY_ALIASES.get(key, key)
-    return key if key in STRATEGIES else None
+    return key if key in HARD_STRATEGIES else None
 
 
 def parse_conclusion(args: dict[str, Any] | None) -> Conclusion | None:
@@ -159,6 +228,7 @@ def parse_conclusion(args: dict[str, Any] | None) -> Conclusion | None:
         adjustment_set=_str_list(args.get("adjustment_set")),
         reasoning=str(args.get("reasoning") or ""),
         cited_tool_steps=_int_list(args.get("cited_tool_steps")),
+        estimand=str(args["estimand"]).strip() if args.get("estimand") else None,
     )
 
 
@@ -184,10 +254,14 @@ class CausalTools:
         self.results: list[dict[str, Any]] = []
         r = scenario.roles
         self.t, self.y = r["treatment"], r["outcome"]
+        self.hard = scenario.tier != "standard"
+
+    def _fixed_roles(self) -> set[str]:
+        return {v for k, v in self.sc.roles.items() if not k.startswith("candidate_instrument")}
 
     def _covariates(self, covariates: Any) -> list[str]:
         covs = _str_list(covariates)
-        roles = {v for k, v in self.sc.roles.items() if k != "candidate_instrument"}
+        roles = self._fixed_roles()
         bad = [c for c in covs if c not in self.sc.data.columns]
         if bad:
             raise ValueError(f"Unknown columns {bad}. Columns: {list(self.sc.data.columns)}")
@@ -202,51 +276,134 @@ class CausalTools:
             raise ValueError("This dataset has no unit/time panel structure")
         return self.sc.roles["unit"], self.sc.roles["time"]
 
+    def _rows(
+        self, subgroup_column: Any = None, subgroup_value: Any = None, exclude_periods: Any = None
+    ) -> tuple[pd.DataFrame, dict[str, Any]]:
+        """The data after an optional subgroup restriction and period exclusion."""
+        df = self.sc.data
+        sample: dict[str, Any] = {"subgroup": None, "excluded_periods": []}
+        if subgroup_column not in (None, ""):
+            col = str(subgroup_column)
+            if col not in df.columns:
+                raise ValueError(f"Unknown column {col!r}. Columns: {list(df.columns)}")
+            if col in self._fixed_roles():
+                raise ValueError("Cannot take a subgroup on treatment, outcome, unit or time")
+            v = _float(subgroup_value)
+            if v is None:
+                raise ValueError("Give a numeric subgroup_value together with subgroup_column")
+            v = int(v) if v.is_integer() else v
+            mask = df[col].to_numpy() == v
+            if not mask.any():
+                values = sorted({_py_value(x) for x in df[col].unique()})[:10]
+                raise ValueError(f"No rows with {col} == {v}; values include {values}")
+            df = df[mask]
+            sample["subgroup"] = {"column": col, "value": v}
+        excluded = sorted(set(_int_list(exclude_periods)))
+        if excluded:
+            _, time = self._panel()
+            df = df[~df[time].isin(excluded)]
+            sample["excluded_periods"] = excluded
+        return df, sample
+
     def _record(self, tool: str, payload: dict[str, Any], **meta: Any) -> str:
         step = len(self.results) + 1
         self.results.append({"step": step, "tool": tool, **meta})
         return json.dumps({"step": step, **payload}, default=str)
 
-    def _estimate(self, tool: str, e: est.Estimate, covariates: list[str]) -> str:
+    def _estimate(
+        self,
+        tool: str,
+        e: est.Estimate,
+        covariates: list[str],
+        sample: dict[str, Any] | None = None,
+        dropped: list[str] | None = None,
+        **meta: Any,
+    ) -> str:
+        sample = sample or {"subgroup": None, "excluded_periods": []}
+        payload = e.to_dict()
+        if sample["subgroup"] or sample["excluded_periods"] or dropped:
+            payload["sample"] = {**sample, "dropped_constant_covariates": dropped or []}
         return self._record(
             tool,
-            e.to_dict(),
+            payload,
             strategy=e.method,
             estimate=e.estimate,
             ci_low=e.ci_low,
             ci_high=e.ci_high,
             covariates=covariates,
+            subgroup=sample["subgroup"],
+            excluded_periods=sample["excluded_periods"],
+            **meta,
         )
+
+    def _subset_covariates(
+        self, covariates: Any, subgroup_column: Any, subgroup_value: Any
+    ) -> tuple[pd.DataFrame, dict[str, Any], list[str], list[str]]:
+        covs = self._covariates(covariates)
+        df, sample = self._rows(subgroup_column, subgroup_value)
+        kept = [c for c in covs if df[c].nunique() > 1] if self.hard else covs
+        return df, sample, kept, [c for c in covs if c not in kept]
 
     def describe_data(self) -> str:
         return self._record("describe_data", {**self.sc.public(), "summary": _summary(self.sc)})
 
-    def naive_difference(self) -> str:
+    def naive_difference(self, subgroup_column: Any = None, subgroup_value: Any = None) -> str:
+        df, sample = self._rows(subgroup_column, subgroup_value)
         return self._estimate(
-            "naive_difference", est.naive_difference(self.sc.data, self.t, self.y), []
+            "naive_difference", est.naive_difference(df, self.t, self.y), [], sample
         )
 
-    def regression_adjustment(self, covariates: Any = None) -> str:
-        covs = self._covariates(covariates)
-        e = est.regression_adjustment(self.sc.data, self.t, self.y, covs)
-        return self._estimate("regression_adjustment", e, covs)
+    def regression_adjustment(
+        self, covariates: Any = None, subgroup_column: Any = None, subgroup_value: Any = None
+    ) -> str:
+        df, sample, covs, dropped = self._subset_covariates(
+            covariates, subgroup_column, subgroup_value
+        )
+        e = est.regression_adjustment(df, self.t, self.y, covs)
+        return self._estimate("regression_adjustment", e, covs, sample, dropped)
 
-    def ipw(self, covariates: Any = None) -> str:
-        covs = self._covariates(covariates)
-        return self._estimate("ipw", est.ipw(self.sc.data, self.t, self.y, covs), covs)
+    def ipw(
+        self, covariates: Any = None, subgroup_column: Any = None, subgroup_value: Any = None
+    ) -> str:
+        df, sample, covs, dropped = self._subset_covariates(
+            covariates, subgroup_column, subgroup_value
+        )
+        return self._estimate("ipw", est.ipw(df, self.t, self.y, covs), covs, sample, dropped)
 
-    def balance_check(self, covariates: Any = None) -> str:
-        covs = self._covariates(covariates)
-        return self._record("balance_check", est.overlap(self.sc.data, self.t, covs))
+    def balance_check(
+        self, covariates: Any = None, subgroup_column: Any = None, subgroup_value: Any = None
+    ) -> str:
+        df, sample, covs, dropped = self._subset_covariates(
+            covariates, subgroup_column, subgroup_value
+        )
+        out = est.overlap(df, self.t, covs)
+        if sample["subgroup"] or dropped:
+            out["sample"] = {**sample, "dropped_constant_covariates": dropped}
+        return self._record("balance_check", out)
 
-    def did_estimate(self) -> str:
+    def did_estimate(
+        self,
+        exclude_periods: Any = None,
+        subgroup_column: Any = None,
+        subgroup_value: Any = None,
+    ) -> str:
         unit, time = self._panel()
-        return self._estimate("did_estimate", est.did(self.sc.data, unit, time, self.t, self.y), [])
+        df, sample = self._rows(subgroup_column, subgroup_value, exclude_periods)
+        e = est.did(df, unit, time, self.t, self.y, allow_staggered=self.hard)
+        return self._estimate("did_estimate", e, [], sample)
 
-    def pretrend_test(self) -> str:
+    def pretrend_test(
+        self,
+        exclude_periods: Any = None,
+        subgroup_column: Any = None,
+        subgroup_value: Any = None,
+    ) -> str:
         unit, time = self._panel()
-        es = est.event_study(self.sc.data, unit, time, self.t, self.y)
-        return self._record("pretrend_test", es.to_dict())
+        df, sample = self._rows(subgroup_column, subgroup_value, exclude_periods)
+        out = est.event_study(df, unit, time, self.t, self.y).to_dict()
+        if sample["subgroup"] or sample["excluded_periods"]:
+            out["sample"] = sample
+        return self._record("pretrend_test", out)
 
     def first_stage(self, instrument: str = "", covariates: Any = None) -> str:
         covs = self._covariates(covariates)
@@ -257,7 +414,28 @@ class CausalTools:
         covs = self._covariates(covariates)
         self._covariates([instrument])
         e = est.two_sls(self.sc.data, self.t, self.y, instrument, covs)
-        return self._estimate("iv_estimate", e, covs)
+        return self._estimate("iv_estimate", e, covs, instrument=instrument)
+
+    def instrument_diagnostics(self, instruments: Any = None, covariates: Any = None) -> str:
+        zs = self._covariates(instruments)
+        covs = self._covariates(covariates)
+        if set(zs) & set(covs):
+            raise ValueError("A column cannot be both an instrument and a covariate")
+        check = [c for c in self.sc.candidate_covariates() if c not in zs and c not in covs]
+        out = est.instrument_diagnostics(self.sc.data, self.t, self.y, zs, covs, check)
+        return self._record("instrument_diagnostics", out)
+
+    def staggered_did(self) -> str:
+        unit, time = self._panel()
+        e = est.staggered_did(self.sc.data, unit, time, self.t, self.y)
+        return self._estimate("staggered_did", e, [])
+
+    def overlap_by_group(self, by: str = "", covariates: Any = None) -> str:
+        covs = self._covariates(covariates)
+        self._covariates([by])
+        return self._record(
+            "overlap_by_group", est.overlap_by_group(self.sc.data, self.t, covs, by)
+        )
 
     def tools(self) -> list[Tool]:
         empty = {"type": "object", "properties": {}}
@@ -267,7 +445,13 @@ class CausalTools:
             "properties": {"instrument": _INSTRUMENT, "covariates": _COVARIATES},
             "required": ["instrument"],
         }
-        return [
+        if self.hard:
+            sub = {"type": "object", "properties": dict(_SUBGROUP)}
+            covs = {"type": "object", "properties": {"covariates": _COVARIATES, **_SUBGROUP}}
+            panel = {"type": "object", "properties": {**_EXCLUDE, **_SUBGROUP}}
+        else:
+            sub = panel = empty
+        base = [
             Tool(
                 "describe_data",
                 "Question, assignment context, data dictionary (which variables are "
@@ -278,7 +462,7 @@ class CausalTools:
             Tool(
                 "naive_difference",
                 "Difference in mean outcome between treated and untreated rows.",
-                empty,
+                sub,
                 self.naive_difference,
             ),
             Tool(
@@ -303,14 +487,14 @@ class CausalTools:
             Tool(
                 "did_estimate",
                 "Two-way fixed-effects difference-in-differences on panel data (clustered SE).",
-                empty,
+                panel,
                 self.did_estimate,
             ),
             Tool(
                 "pretrend_test",
                 "Event-study coefficients by period and a joint test that pre-treatment "
                 "coefficients are zero (parallel pre-trends).",
-                empty,
+                panel,
                 self.pretrend_test,
             ),
             Tool(
@@ -328,16 +512,70 @@ class CausalTools:
                 self.iv_estimate,
             ),
         ]
+        if not self.hard:
+            return base
+        return [
+            *base,
+            Tool(
+                "instrument_diagnostics",
+                "For each candidate instrument: first-stage F, a test of balance on the other "
+                "candidate covariates given the covariates you pass, and its own 2SLS estimate; "
+                "with two or more instruments, a Sargan over-identification test.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "instruments": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Candidate instrument columns.",
+                        },
+                        "covariates": _COVARIATES,
+                    },
+                    "required": ["instruments"],
+                },
+                self.instrument_diagnostics,
+            ),
+            Tool(
+                "staggered_did",
+                "Group-time difference-in-differences for staggered adoption: each adoption "
+                "cohort against never-treated units, by cohort, event time and overall "
+                "(averaged over treated unit-periods).",
+                empty,
+                self.staggered_did,
+            ),
+            Tool(
+                "overlap_by_group",
+                "Treated share and propensity range (logistic on the given covariates) within "
+                "each value of a segment column.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "by": {"type": "string", "description": "Segment column."},
+                        "covariates": _COVARIATES,
+                    },
+                    "required": ["by"],
+                },
+                self.overlap_by_group,
+            ),
+        ]
 
 
-def conclude_tool() -> Tool:
+def _py_value(x: Any) -> Any:
+    return x.item() if isinstance(x, np.generic) else x
+
+
+def conclude_tool(tier: str = "standard") -> Tool:
     return Tool(
         "conclude",
         "Finish with a strategy (or abstain), the estimate and 95% CI copied from a tool result, "
         "the adjustment set used, your reasoning, and the step numbers you relied on.",
-        CONCLUDE_PARAMS,
+        CONCLUDE_PARAMS if tier == "standard" else CONCLUDE_PARAMS_HARD,
         lambda **_: "",
     )
+
+
+def system_prompt(sc: Scenario) -> str:
+    return SYSTEM if sc.tier == "standard" else SYSTEM_HARD
 
 
 def user_prompt(sc: Scenario) -> str:
@@ -355,10 +593,10 @@ def run_causal_agent(
     ct = CausalTools(scenario)
     ep = run_tool_agent(
         model,
-        SYSTEM,
+        system_prompt(scenario),
         user_prompt(scenario),
         ct.tools(),
-        conclude_tool(),
+        conclude_tool(scenario.tier),
         max_steps=max_steps,
         seed=seed,
         emit=emit,
@@ -403,28 +641,41 @@ def run_baseline(
     steps: list[ToolStep] = []
 
     def call(name: str, fn: Callable[..., str], **kwargs: Any) -> dict[str, Any]:
-        out = fn(**kwargs)
+        try:
+            out = fn(**kwargs)
+        except ValueError as e:
+            steps.append(ToolStep(name, kwargs, f"Error: {e}", True))
+            emit("tool_call", step=len(steps) - 1, tool=name, arguments=kwargs, error=True)
+            raise
         steps.append(ToolStep(name, kwargs, out))
         emit("tool_call", step=len(steps) - 1, tool=name, arguments=kwargs, output=out[:4000])
         return json.loads(out)
 
-    pre = scenario.pre_treatment
+    pre = scenario.listed_covariates()
     roles = scenario.roles
+    instruments = [v for k, v in sorted(roles.items()) if k.startswith("candidate_instrument")]
     final: dict[str, Any]
     if policy == "design_rules" and "unit" in roles:
-        pt = call("pretrend_test", ct.pretrend_test)
-        if pt["pretrend_p"] < 0.05:
-            final = {
-                "strategy": "abstain",
-                "reasoning": "Pre-trends differ (p < 0.05).",
-                "cited_tool_steps": [pt["step"]],
-            }
-        else:
+        try:
+            pt = call("pretrend_test", ct.pretrend_test)
+        except ValueError:
             call("did_estimate", ct.did_estimate)
-            final = _from_estimate(ct.results[-1], "did", "Parallel pre-trends not rejected.")
-    elif policy == "design_rules" and "candidate_instrument" in roles:
-        z = roles["candidate_instrument"]
-        fs = call("first_stage", ct.first_stage, instrument=z)
+            final = _from_estimate(
+                ct.results[-1], "did", "Pre-trend test unavailable; two-way fixed effects."
+            )
+        else:
+            if pt["pretrend_p"] < 0.05:
+                final = {
+                    "strategy": "abstain",
+                    "reasoning": "Pre-trends differ (p < 0.05).",
+                    "cited_tool_steps": [pt["step"]],
+                }
+            else:
+                call("did_estimate", ct.did_estimate)
+                final = _from_estimate(ct.results[-1], "did", "Parallel pre-trends not rejected.")
+    elif policy == "design_rules" and instruments:
+        stages = [call("first_stage", ct.first_stage, instrument=z) for z in instruments]
+        fs = max(stages, key=lambda r: r["f_stat"])
         if fs["f_stat"] < 10:
             final = {
                 "strategy": "abstain",
@@ -432,13 +683,15 @@ def run_baseline(
                 "cited_tool_steps": [fs["step"]],
             }
         else:
-            call("iv_estimate", ct.iv_estimate, instrument=z)
+            call("iv_estimate", ct.iv_estimate, instrument=fs["instrument"])
             final = _from_estimate(ct.results[-1], "iv", "Strong first stage.")
     else:
         call("regression_adjustment", ct.regression_adjustment, covariates=pre)
         final = _from_estimate(
             ct.results[-1], "regression_adjustment", "Adjust for all pre-treatment covariates."
         )
+    if scenario.tier != "standard" and final["strategy"] != "abstain":
+        final["estimand"] = "ATT" if "unit" in roles else "ATE"
     steps.append(ToolStep("conclude", final, ""))
     emit("final", step=len(steps) - 1, arguments=final)
     ep = Episode(final=final, steps=steps, latency_s=round(time.perf_counter() - start, 3))

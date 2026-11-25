@@ -47,12 +47,18 @@ def causal(
     seeds: str = typer.Option("0"),
     n: int = typer.Option(40, help="Scenarios."),
     workers: int = typer.Option(4),
+    tier: str = typer.Option(
+        "standard", help="Scenario tier: standard (original 8 families), hard, or all."
+    ),
 ) -> None:
     """Causal agent: choose an identification strategy or abstain; graded against known SCMs."""
     from dsal.causal.evaluate import run_causal_eval
+    from dsal.causal.simulator import TIERS
     from dsal.llm import default_model
 
-    run_dir = run_causal_eval(name, model or default_model(), _seeds(seeds), workers, n)
+    if tier not in TIERS:
+        raise typer.BadParameter(f"choose from {', '.join(TIERS)}", param_hint="--tier")
+    run_dir = run_causal_eval(name, model or default_model(), _seeds(seeds), workers, n, tier=tier)
     console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
 
 

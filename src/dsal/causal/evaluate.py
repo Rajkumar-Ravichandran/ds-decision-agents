@@ -26,7 +26,7 @@ from dsal.stats import item_bootstrap
 from dsal.tracing import Emit, EventLog
 
 RUNS_DIR = DATA_HOME / "runs"
-STRATEGY_OK = ("ok", "missing_estimate", "ci_miss")
+STRATEGY_OK = ("ok", "missing_estimate", "ci_miss", "estimand_not_reported")
 
 
 @dataclass
@@ -60,18 +60,44 @@ def _grounding(c: Conclusion, results: list[dict[str, Any]]) -> dict[str, Any] |
     return None
 
 
+def _same_subgroup(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
+    if a is None or b is None:
+        return a is None and b is None
+    return a["column"] == b["column"] and float(a["value"]) == float(b["value"])
+
+
+def _subgroup_estimand(estimand: str | None) -> bool:
+    return bool(estimand) and "subgroup" in str(estimand).lower()
+
+
 def score_conclusion(
     c: Conclusion | None, truth: Truth, results: list[dict[str, Any]]
 ) -> CausalScore:
+    """Grade one conclusion. Checks run in order and the first failure is the label.
+
+    Design checks read the grounded tool result (the one the estimate was copied from), not the
+    conclusion's own claims. The hard-tier checks only fire when the truth sets the matching
+    field, so standard-tier grading is unchanged:
+    - invalid_instrument: truth.valid_instruments is set and the iv estimate did not come from
+      one of them (or is not grounded).
+    - wrong_population: the grounded estimate's subgroup differs from truth.required_subgroup
+      (a restriction where none is wanted, or the wrong or missing one where one is).
+    - wrong_window: truth.required_excluded_periods is set and the grounded did estimate kept
+      one of those periods (or is not grounded).
+    - estimand_not_reported: the truth is a subgroup estimand and the conclusion's estimand
+      does not say subgroup. The free-text caveat itself is not graded.
+    """
     should = not truth.identifiable
     if c is None or c.strategy is None:
         failure = "no_conclusion" if c is None else "unknown_strategy"
         return CausalScore(failure, False, False, False, should)
     abstained = c.strategy == "abstain"
     match = None if abstained else _grounding(c, results)
+    covariate_strategies = (*ADJUSTMENT_STRATEGIES, *(("iv",) if truth.valid_instruments else ()))
     adjustment = c.adjustment_set
-    if match is not None and c.strategy in ADJUSTMENT_STRATEGIES:
+    if match is not None and c.strategy in covariate_strategies:
         adjustment = match["covariates"]
+    design = match or {}
     steps = {r["step"] for r in results}
     citations_valid = (
         bool(c.cited_tool_steps)
@@ -90,14 +116,32 @@ def score_conclusion(
         failure = "should_abstain"
     elif c.strategy not in truth.valid_strategies:
         failure = "wrong_strategy"
-    elif c.strategy in ADJUSTMENT_STRATEGIES and set(truth.forbidden_adjustment) & set(adjustment):
+    elif (
+        c.strategy == "iv"
+        and truth.valid_instruments
+        and design.get("instrument") not in truth.valid_instruments
+    ):
+        failure = "invalid_instrument"
+    elif (match is not None or truth.required_subgroup is not None) and not _same_subgroup(
+        design.get("subgroup"), truth.required_subgroup
+    ):
+        failure = "wrong_population"
+    elif (
+        c.strategy == "did"
+        and truth.required_excluded_periods
+        and not set(truth.required_excluded_periods) <= set(design.get("excluded_periods", []))
+    ):
+        failure = "wrong_window"
+    elif c.strategy in covariate_strategies and set(truth.forbidden_adjustment) & set(adjustment):
         failure = "adjusted_post_treatment"
-    elif c.strategy in ADJUSTMENT_STRATEGIES and not set(truth.required_adjustment) <= set(
+    elif c.strategy in covariate_strategies and not set(truth.required_adjustment) <= set(
         adjustment
     ):
         failure = "missing_confounder"
     elif c.estimate is None or not has_ci:
         failure = "missing_estimate"
+    elif truth.estimand.endswith("_subgroup") and not _subgroup_estimand(c.estimand):
+        failure = "estimand_not_reported"
     elif not covered:
         failure = "ci_miss"
     else:
@@ -125,6 +169,7 @@ class CausalRunConfig:
     scenario_seed: int = 0
     workers: int = 4
     max_steps: int = 12
+    tier: str = "standard"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -159,6 +204,7 @@ def result_row(sc: Scenario, seed: int, res: CausalResult) -> dict[str, Any]:
     return {
         "item_id": sc.id,
         "family": sc.family,
+        "tier": sc.tier,
         "seed": seed,
         **asdict(s),
         "strategy": c.strategy if c else None,
@@ -166,6 +212,7 @@ def result_row(sc: Scenario, seed: int, res: CausalResult) -> dict[str, Any]:
         "ci_low": c.ci_low if c else None,
         "ci_high": c.ci_high if c else None,
         "adjustment_set": c.adjustment_set if c else [],
+        "estimand": c.estimand if c else None,
         "cited_tool_steps": c.cited_tool_steps if c else [],
         "reasoning": (c.reasoning if c else "")[:2000],
         "truth": asdict(sc.truth),
@@ -191,10 +238,12 @@ def run_causal_eval(
     temperature: float = 0.0,
     runs_dir: Path | None = None,
     on_result: Callable[[dict[str, Any]], None] | None = None,
+    tier: str = "standard",
 ) -> Path:
+    """Run every (scenario, seed) pair of the tier ("standard", "hard" or "all")."""
     model_name = model if isinstance(model, str) else model.name
     cfg = CausalRunConfig(
-        name, model_name, list(seeds), n_scenarios, scenario_seed, workers, max_steps
+        name, model_name, list(seeds), n_scenarios, scenario_seed, workers, max_steps, tier
     )
     run_dir = Path(runs_dir or RUNS_DIR) / name
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -203,7 +252,7 @@ def run_causal_eval(
     done = {(r["item_id"], r["seed"]) for r in read_results(run_dir)}
     write_lock = threading.Lock()
     runner = make_runner(model, max_steps, temperature)
-    scenarios = generate_scenarios(n_scenarios, scenario_seed)
+    scenarios = generate_scenarios(n_scenarios, scenario_seed, tier)
 
     def task(sc: Scenario, seed: int) -> dict[str, Any]:
         emit = log.bind(item_id=sc.id, seed=seed)

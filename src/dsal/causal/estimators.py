@@ -242,10 +242,39 @@ def _adoption(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[n
     return group, _py(first.iloc[0])
 
 
-def did(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome: str) -> Estimate:
-    """Two-way fixed-effects DiD (unit and period effects), SEs clustered by unit."""
+def _cohorts(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[np.ndarray, list]:
+    """Ever-treated indicator per row and the sorted distinct first-treated periods."""
     d = _binary(df, treatment)
-    group, first = _adoption(df, unit, time, treatment)
+    group = df.assign(_d=d).groupby(unit)["_d"].transform("max").to_numpy()
+    first = df.loc[d == 1].groupby(unit)[time].min()
+    return group, sorted(_py(p) for p in first.unique())
+
+
+def did(
+    df: pd.DataFrame,
+    unit: str,
+    time: str,
+    treatment: str,
+    outcome: str,
+    allow_staggered: bool = False,
+) -> Estimate:
+    """Two-way fixed-effects DiD (unit and period effects), SEs clustered by unit.
+
+    With `allow_staggered`, units may start treatment at different periods; the estimate is then
+    the usual TWFE coefficient, which is biased when effects differ across cohorts or over time.
+    """
+    d = _binary(df, treatment)
+    first_diag: dict[str, Any]
+    if allow_staggered:
+        group, firsts = _cohorts(df, unit, time, treatment)
+        first_diag = (
+            {"first_treated_period": firsts[0]}
+            if len(firsts) == 1
+            else {"first_treated_periods": firsts}
+        )
+    else:
+        group, first = _adoption(df, unit, time, treatment)
+        first_diag = {"first_treated_period": first}
     X, groups = _panel_design(df, unit, time, pd.DataFrame({treatment: d}))
     y = _numeric(df, [outcome])[outcome].to_numpy()
     res = sm.OLS(y, X).fit(cov_type="cluster", cov_kwds={"groups": groups})
@@ -263,7 +292,7 @@ def did(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome: str) ->
             "n_units": int(len(units)),
             "n_treated_units": int(units.sum()),
             "n_periods": int(df[time].nunique()),
-            "first_treated_period": first,
+            **first_diag,
         },
     )
 
@@ -359,3 +388,235 @@ def two_sls(
             "ols_estimate": ols.estimate,
         },
     )
+
+
+def instrument_balance(
+    df: pd.DataFrame, instrument: str, covariates: list[str], check_covariates: list[str]
+) -> dict[str, Any]:
+    """Does the instrument look as-good-as-random with respect to `check_covariates`?
+
+    OLS of the instrument on the conditioning covariates plus the check covariates (HC1); the
+    F statistic is the robust Wald test that every check-covariate coefficient is zero.
+    """
+    if not check_covariates:
+        return {"check_covariates": [], "f_stat": None, "p_value": None, "coefs": {}}
+    X = sm.add_constant(_numeric(df, [*covariates, *check_covariates]), has_constant="add")
+    z = _numeric(df, [instrument])[instrument]
+    res = sm.OLS(z, X).fit(cov_type="HC1")
+    b = res.params[check_covariates].to_numpy()
+    V = res.cov_params().loc[check_covariates, check_covariates].to_numpy()
+    q = len(check_covariates)
+    f = float(b @ np.linalg.solve(V, b) / q)
+    return {
+        "check_covariates": list(check_covariates),
+        "f_stat": f,
+        "p_value": float(stats.f.sf(f, q, res.df_resid)),
+        "coefs": {c: float(res.params[c]) for c in check_covariates},
+    }
+
+
+def _tsls_beta(y: np.ndarray, X: np.ndarray, Z: np.ndarray) -> np.ndarray:
+    Xhat = Z @ np.linalg.lstsq(Z, X, rcond=None)[0]
+    return np.linalg.solve(Xhat.T @ Xhat, Xhat.T @ y)
+
+
+def overid_test(
+    df: pd.DataFrame, treatment: str, outcome: str, instruments: list[str], covariates: list[str]
+) -> dict[str, Any]:
+    """Sargan over-identification test from 2SLS using every instrument at once.
+
+    The statistic is n * R^2 from regressing the 2SLS residuals on all instruments and
+    covariates, chi-squared with (number of instruments - 1) degrees of freedom. A small p-value
+    says the instruments disagree, i.e. at least one violates exclusion; it cannot say which.
+    """
+    if len(instruments) < 2:
+        raise ValueError("The over-identification test needs at least two instruments")
+    W = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(df), 0))
+    ones = np.ones((len(df), 1))
+    X = np.column_stack([ones, _numeric(df, [treatment]).to_numpy(), W])
+    Z = np.column_stack([ones, _numeric(df, instruments).to_numpy(), W])
+    y = _numeric(df, [outcome])[outcome].to_numpy()
+    beta = _tsls_beta(y, X, Z)
+    u = y - X @ beta
+    fitted = Z @ np.linalg.lstsq(Z, u, rcond=None)[0]
+    r2 = 1 - float(((u - fitted) ** 2).sum()) / float(((u - u.mean()) ** 2).sum())
+    stat = len(y) * r2
+    dof = len(instruments) - 1
+    return {
+        "instruments": list(instruments),
+        "sargan_stat": float(stat),
+        "df": dof,
+        "p_value": float(stats.chi2.sf(stat, dof)),
+        "estimate_all_instruments": float(beta[1]),
+    }
+
+
+def instrument_diagnostics(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    instruments: list[str],
+    covariates: list[str],
+    check_covariates: list[str],
+) -> dict[str, Any]:
+    """Per candidate instrument: first stage, balance on observed covariates, and its own 2SLS
+    estimate; with two or more candidates, the Sargan over-identification test."""
+    if not instruments:
+        raise ValueError("Give at least one candidate instrument")
+    per = []
+    for z in instruments:
+        iv = two_sls(df, treatment, outcome, z, covariates)
+        fs = first_stage(df, treatment, z, covariates)
+        per.append(
+            {
+                "instrument": z,
+                "first_stage_f": fs["f_stat"],
+                "first_stage_coef": fs["coef"],
+                "balance": instrument_balance(
+                    df, z, covariates, [c for c in check_covariates if c != z]
+                ),
+                "iv_estimate": iv.estimate,
+                "iv_ci_low": iv.ci_low,
+                "iv_ci_high": iv.ci_high,
+            }
+        )
+    out: dict[str, Any] = {"covariates": list(covariates), "instruments": per}
+    if len(instruments) >= 2:
+        out["overidentification"] = overid_test(df, treatment, outcome, instruments, covariates)
+    return _round(out)
+
+
+def staggered_did(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome: str) -> Estimate:
+    """Callaway-Sant'Anna style group-time DiD with never-treated units as the comparison group.
+
+    ATT(g, t) is the change in outcome from the period just before cohort g starts to period t,
+    in cohort g minus in never-treated units. Cells with t before g are placebo checks. The
+    overall ATT averages post-treatment cells weighted by cohort size, which in a balanced panel
+    is the mean effect over treated unit-periods. SEs treat units as independent and cohort
+    sizes as fixed.
+    """
+    for c in (unit, time):
+        if c not in df.columns:
+            raise KeyError(f"Unknown column: {c}")
+    d = _binary(df, treatment)
+    y = _numeric(df, [outcome])[outcome].to_numpy()
+    long = pd.DataFrame({"u": df[unit].to_numpy(), "p": df[time].to_numpy(), "y": y, "d": d})
+    if long.duplicated(["u", "p"]).any():
+        raise ValueError("Each unit must appear once per period")
+    wide_y = long.pivot(index="u", columns="p", values="y").sort_index(axis=1)
+    if wide_y.isna().any().any():
+        raise ValueError("staggered_did needs a balanced panel: every unit in every period")
+    D = long.pivot(index="u", columns="p", values="d").sort_index(axis=1).to_numpy()
+    Y = wide_y.to_numpy()
+    periods = [_py(p) for p in wide_y.columns]
+    if (np.diff(D, axis=1) < 0).any():
+        raise ValueError("Treatment must stay on once it starts")
+    ever = D.max(axis=1) == 1
+    first_idx = np.where(ever, D.argmax(axis=1), -1)
+    never = ~ever
+    n_c = int(never.sum())
+    if n_c < 2:
+        raise ValueError("Need at least two never-treated units as the comparison group")
+    cohorts = sorted({int(g) for g in first_idx[ever]})
+    if cohorts[0] == 0:
+        raise ValueError("Units treated in the first period have no pre-treatment period")
+    sizes = {g: int((first_idx == g).sum()) for g in cohorts}
+    if min(sizes.values()) < 2:
+        raise ValueError("Every cohort needs at least two units")
+    diffs = {
+        g: (Y[first_idx == g] - Y[first_idx == g][:, [g - 1]], Y[never] - Y[never][:, [g - 1]])
+        for g in cohorts
+    }
+    n_t = Y.shape[1]
+
+    def aggregate(weights: dict[tuple[int, int], float]) -> tuple[float, float]:
+        control = np.zeros(n_c)
+        est, var = 0.0, 0.0
+        for g in cohorts:
+            dg, dc = diffs[g]
+            b = sum((w * dg[:, t] for (gg, t), w in weights.items() if gg == g), np.zeros(len(dg)))
+            control += sum((w * dc[:, t] for (gg, t), w in weights.items() if gg == g), 0.0)
+            if any(gg == g for gg, _ in weights):
+                est += float(b.mean())
+                var += float(b.var(ddof=1)) / len(b)
+        est -= float(control.mean())
+        var += float(control.var(ddof=1)) / n_c
+        return est, float(np.sqrt(var))
+
+    def cell(est_se: tuple[float, float], **keys: Any) -> dict[str, Any]:
+        e, s = est_se
+        lo, hi = _interval(e, s)
+        return {**keys, "att": e, "se": s, "ci_low": lo, "ci_high": hi}
+
+    group_time = [
+        cell(aggregate({(g, t): 1.0}), cohort=periods[g], period=periods[t], post=bool(t >= g))
+        for g in cohorts
+        for t in range(n_t)
+        if t != g - 1
+    ]
+    post_cells = [(g, t) for g in cohorts for t in range(g, n_t)]
+    total = sum(sizes[g] for g, _ in post_cells)
+    est, se = aggregate({(g, t): sizes[g] / total for g, t in post_cells})
+    lo, hi = _interval(est, se)
+    event_time = []
+    for e in sorted({t - g for g in cohorts for t in range(n_t) if t != g - 1}):
+        cells = [(g, g + e) for g in cohorts if 0 <= g + e < n_t and e != -1]
+        mass = sum(sizes[g] for g, _ in cells)
+        event_time.append(cell(aggregate({c: sizes[c[0]] / mass for c in cells}), event_time=e))
+    cohort_att = []
+    for g in cohorts:
+        cells = [(g, t) for t in range(g, n_t)]
+        cohort_att.append(
+            cell(
+                aggregate({c: 1 / len(cells) for c in cells}),
+                cohort=periods[g],
+                n_units=sizes[g],
+            )
+        )
+    return Estimate(
+        "staggered_did",
+        est,
+        se,
+        lo,
+        hi,
+        len(y),
+        {
+            "comparison_group": "never_treated",
+            "n_units": int(len(Y)),
+            "n_never_treated": n_c,
+            "cohorts": cohort_att,
+            "event_time": event_time,
+            "group_time": group_time,
+        },
+    )
+
+
+def overlap_by_group(
+    df: pd.DataFrame, treatment: str, covariates: list[str], by: str
+) -> dict[str, Any]:
+    """Treated share and (unclipped) propensity range within each value of a segment column."""
+    t = _binary(df, treatment)
+    if by not in df.columns:
+        raise KeyError(f"Unknown column: {by}")
+    values = df[by].to_numpy()
+    levels = sorted({_py(v) for v in values})
+    if len(levels) > 20:
+        raise ValueError(f"{by} has {len(levels)} distinct values; use a segment with at most 20")
+    e = propensity_scores(df, treatment, covariates)
+    groups = []
+    for v in levels:
+        m = values == v
+        groups.append(
+            {
+                "value": v,
+                "n": int(m.sum()),
+                "n_treated": int(t[m].sum()),
+                "n_control": int((1 - t[m]).sum()),
+                "treated_share": float(t[m].mean()),
+                "propensity_min": float(e[m].min()),
+                "propensity_median": float(np.median(e[m])),
+                "propensity_max": float(e[m].max()),
+                "share_extreme_propensity": float(((e[m] < 0.05) | (e[m] > 0.95)).mean()),
+            }
+        )
+    return _round({"by": by, "covariates": list(covariates), "groups": groups})

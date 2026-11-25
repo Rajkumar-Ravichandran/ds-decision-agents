@@ -33,7 +33,7 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 |---|---|
 | `decide abtest --name RUN [--model rules]` | Experimentation agent over 45 scenarios (5 per trap family); `rules` runs the decision-tree reference |
 | `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
-| `decide causal --name RUN [--model baseline:design_rules]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules` |
+| `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
 
 Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
@@ -49,6 +49,17 @@ Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and 
 | Causal | Hand-written design rules | 87.5% (77.5-97.5); misses only unobserved confounding, which is signalled in the narrative, not the data |
 
 LLM results (Qwen3.5 9B): experimentation 82.2% with 0 false ships; causal 40/40; investigation 50.0% exact match, winning on data issues and expected seasonality where the baseline scores 0. Write-up: [docs/02-decision-agents.md](docs/02-decision-agents.md).
+
+### Causal hard tier
+
+Because the 9B model scored 40/40 on the standard causal tier, there is a second tier of 8 families (40 scenarios) where
+the trap needs judgment: `ambiguous_narrative`, `competing_instruments`, `conditional_instrument`,
+`pretrend_last_period`, `pretrend_subgroup`, `staggered_adoption`, `overlap_failure`,
+`mediator_trap`. Hard scenarios list every candidate covariate instead of a pre-treatment list, describe
+timing only in the data dictionary, and add tools (`instrument_diagnostics`, `staggered_did`,
+`overlap_by_group`, plus subgroup and period restrictions). The standard tier's data, prompts and tool
+schemas are unchanged, and a test pins a hash of them. Baselines on the hard tier: `adjust_all` 5.0% (2/40),
+`design_rules` 10.0% (4/40); running the intended approach through the tools scores 40/40.
 
 ## Layout
 

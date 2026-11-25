@@ -104,3 +104,24 @@ failures, which understates the agent on mix shift.
   are distinguishable; reward safe-but-wrong decisions partially (0.3), shipping wrongly with 0.
 - Investigation: reward both the flags and root-cause F1, so the hybrid design shows up in the score.
 - Causal: raise difficulty before using it to compare or train models; at 100%, it has no signal.
+  Done as a separate hard tier (`--tier hard`, 8 families x 5); the standard 40 are unchanged.
+
+## Causal hard tier
+
+| Family | Trap | Graded answer |
+|---|---|---|
+| ambiguous_narrative | Story names a health score as a driver of opt-in; only the dictionary says whether the stored value is from before or after launch | Adjust for it when it was recorded before launch, never when after |
+| competing_instruments | Two strong instruments; the stronger one was targeted and came with local ads | 2SLS with the random one (`invalid_instrument` otherwise) |
+| conditional_instrument | Invitation randomized 80/20 within spend tier | 2SLS conditioning on the tier (`missing_confounder` otherwise) |
+| pretrend_last_period | Treated units depart from the comparison group only in the last pre-period | Drop that period if the story explains it (a partial shutdown), otherwise abstain |
+| pretrend_subgroup | One market type has its own trend | DiD on the market type with parallel pre-trends, `estimand=ATT_subgroup` |
+| staggered_adoption | Three waves, effects that build over time; two-way fixed effects is biased low | `staggered_did` (group-time DiD vs never-treated) |
+| overlap_failure | Almost every enterprise account is treated | Restrict to non-enterprise (`ATE_subgroup`) when the decision is about them; abstain when the question needs everyone |
+| mediator_trap | Team asks to control for post-launch usage; question is the total effect | Do not adjust for usage |
+
+Each label is backed by the data. Every scenario is redrawn until the naive interval misses the truth, the
+diagnostics agree with the label, and the intended interval covers the truth. Without that
+conditioning the intended estimators cover 90-100% of the time.
+
+Baselines: `adjust_all` 5.0% (2/40), `design_rules` 10.0% (4/40). Running the intended approach
+through the agent's tools scores 40/40.

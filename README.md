@@ -45,6 +45,9 @@ Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and 
 |---|---|---|
 | Experimentation | Reference decision tree | 45/45 (an upper bound: the scenarios were built around it) |
 | Metric investigation | Significance test + top contributor | 57.5% exact match (95% CI 42.5-72.5); flags 55% of expected seasonal changes as incidents; finds 0 of 5 data issues |
+| Metric investigation | Multi-cause: slices that stand out within their dimension (`--baseline --multi`) | 72.5% on 200 unseen scenarios; every two-cause case right (30/30, vs. 0/30) |
+| Causal, hard tier | Regress on all candidate covariates | 5.0% (0.0-12.5) |
+| Causal, hard tier | Design rules | 10.0% (2.5-20.0); the intended tool calls reach 40/40 |
 | Causal | Regress on all pre-treatment covariates | 37.5% (22.5-52.5) |
 | Causal | Hand-written design rules | 87.5% (77.5-97.5); misses only unobserved confounding, which is signalled in the narrative, not the data |
 

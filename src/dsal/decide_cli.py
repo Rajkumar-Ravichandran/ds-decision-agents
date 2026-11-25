@@ -93,5 +93,23 @@ def rca(
     console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
 
 
+@app.command("report")
+def report_cmd(
+    runs: list[str] = typer.Argument(None, help="Run names; default: every decision-agent run."),
+    out: str = typer.Option("", help="Also write the markdown here."),
+) -> None:
+    """Markdown tables of decision-agent runs."""
+    from pathlib import Path
+
+    from dsal.paths import RUNS_DIR
+    from dsal.report import report
+
+    names = runs or sorted(p.name for p in RUNS_DIR.glob("*") if (p / "summary.json").exists())
+    text = report(names)
+    if out:
+        Path(out).write_text(text)
+    console.print(text)
+
+
 if __name__ == "__main__":
     app()

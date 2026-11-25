@@ -35,6 +35,7 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 | `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
 | `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
+| `decide report [RUN...]` | Markdown tables of runs ([docs/results/day2.md](docs/results/day2.md)) |
 
 Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
 `summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.

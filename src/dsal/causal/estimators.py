@@ -70,6 +70,8 @@ def _numeric(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     out = df[cols].astype(float)
     if out.isna().any().any():
         raise ValueError("Missing values are not supported")
+    if not np.isfinite(out.to_numpy(dtype=float)).all():
+        raise ValueError("All values must be finite numeric values")
     return out
 
 

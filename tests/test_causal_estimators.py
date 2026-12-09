@@ -123,3 +123,12 @@ def test_bad_inputs_raise():
         E.naive_difference(df, "t", "y")
     with pytest.raises(KeyError):
         E.regression_adjustment(df.assign(t=[0, 1, 1]), "t", "y", ["nope"])
+
+
+@pytest.mark.parametrize("infinite", [float("inf"), float("-inf")])
+def test_estimators_reject_infinite_numeric_inputs(infinite):
+    df = pd.DataFrame({"t": [0, 1, 0, 1], "x": [0.0, 1.0, -1.0, 2.0], "y": [1.0, 2.0, 0.0, 3.0]})
+    df.loc[0, "y"] = infinite
+
+    with pytest.raises(ValueError, match="finite numeric values"):
+        E.naive_difference(df, "t", "y")

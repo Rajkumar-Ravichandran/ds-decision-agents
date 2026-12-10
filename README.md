@@ -20,9 +20,10 @@ these simulators as a benchmark and RL environment.
 
 ## Setup
 
-Keep `ds-agent-core` next to this folder, then:
+Clone [`ds-agent-core`](https://github.com/Rajkumar-Ravichandran/ds-agent-core) next to this folder, then:
 
 ```bash
+git clone https://github.com/Rajkumar-Ravichandran/ds-agent-core ../ds-agent-core
 uv sync && uv run pytest -q          # offline tests, no model needed
 ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 ```

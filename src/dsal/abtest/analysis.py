@@ -27,7 +27,15 @@ def srm_report(sc: Scenario) -> dict[str, Any]:
     """Overall and per-segment-level sample ratio checks against the planned allocation."""
     b = sc.brief
     c, t = _split(sc)
-    overall = st.srm_test([len(c), len(t)], [1 - b.treatment_share, b.treatment_share])
+    overall_share = b.treatment_share
+    if b.allocation_by_segment and len(sc.users):
+        segment, planned = next(iter(b.allocation_by_segment.items()))
+        planned_treatment = sum(
+            len(group) * planned.get(str(level), b.treatment_share)
+            for level, group in sc.users.groupby(segment, sort=True, dropna=False)
+        )
+        overall_share = planned_treatment / len(sc.users)
+    overall = st.srm_test([len(c), len(t)], [1 - overall_share, overall_share])
     by_segment: dict[str, Any] = {}
     for seg in b.segments:
         planned = (b.allocation_by_segment or {}).get(seg, {})
@@ -47,7 +55,7 @@ def srm_report(sc: Scenario) -> dict[str, Any]:
             "n_control": len(c),
             "n_treatment": len(t),
             "observed_treatment_share": overall["observed_shares"][1],
-            "planned_treatment_share": b.treatment_share,
+            "planned_treatment_share": overall_share,
             "chi2": overall["chi2"],
             "p_value": overall["p_value"],
         },

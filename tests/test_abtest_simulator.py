@@ -1,5 +1,7 @@
 from collections import Counter
+from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 from dsal.abtest import analysis as an
@@ -35,6 +37,41 @@ def test_srm_scenario_fails_chi_square_and_others_pass(scenarios):
     assert an.srm_report(scenarios["srm"])["overall"]["p_value"] < an.SRM_ALPHA
     for family in ("clean_win", "clean_null", "simpsons_paradox"):
         assert an.srm_report(scenarios[family])["min_p_value"] >= an.SRM_ALPHA
+
+
+def _stratified_scenario(large_segment_treatment: int):
+    users = pd.DataFrame(
+        {
+            "variant": (
+                ["treatment"] * large_segment_treatment
+                + ["control"] * (9000 - large_segment_treatment)
+                + ["treatment"] * 200
+                + ["control"] * 800
+            ),
+            "cohort": ["large"] * 9000 + ["small"] * 1000,
+        }
+    )
+    brief = SimpleNamespace(
+        treatment_share=0.5,
+        segments=["cohort"],
+        allocation_by_segment={"cohort": {"large": 0.8, "small": 0.2}},
+    )
+    return SimpleNamespace(brief=brief, users=users)
+
+
+def test_srm_uses_weighted_allocation_for_unequal_strata():
+    report = an.srm_report(_stratified_scenario(large_segment_treatment=7200))
+
+    assert report["overall"]["planned_treatment_share"] == pytest.approx(0.74)
+    assert report["overall"]["p_value"] > an.SRM_ALPHA
+    assert report["min_p_value"] > an.SRM_ALPHA
+
+
+def test_srm_still_detects_a_broken_stratum_allocation():
+    report = an.srm_report(_stratified_scenario(large_segment_treatment=7000))
+
+    assert report["by_segment"]["cohort=large"]["p_value"] < an.SRM_ALPHA
+    assert report["min_p_value"] < an.SRM_ALPHA
 
 
 def test_clean_win_is_significant_and_clean_null_is_not(scenarios):

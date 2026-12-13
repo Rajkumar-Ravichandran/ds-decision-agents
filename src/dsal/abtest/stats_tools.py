@@ -210,17 +210,32 @@ def segment_effects(
     variant_col: str = "variant",
     treatment: str = "treatment",
 ) -> dict[str, Any]:
-    """Per-level Welch effects, treatment share per level, and a size-weighted stratified effect."""
+    """Per-level effects and a size-weighted effect over levels with estimable arms.
+
+    Levels with fewer than two observations in either arm are excluded. The stratified weights
+    cover only eligible levels; `eligible_sample_fraction` and `excluded_levels` make that scope
+    visible to callers.
+    """
     is_t = df[variant_col] == treatment
-    aggregate = welch_ttest(df.loc[~is_t, metric], df.loc[is_t, metric], alpha)
     levels: dict[str, Any] = {}
+    excluded_levels = []
+    eligible_groups = []
+    for level, group in df.groupby(segment, sort=True):
+        treatment_mask = group[variant_col] == treatment
+        if treatment_mask.sum() < 2 or (~treatment_mask).sum() < 2:
+            excluded_levels.append(str(level))
+        else:
+            eligible_groups.append((level, group))
+    if not eligible_groups:
+        raise ValueError("no segment level has at least two observations in each arm")
+
+    aggregate = welch_ttest(df.loc[~is_t, metric], df.loc[is_t, metric], alpha)
+    eligible_n = sum(len(group) for _, group in eligible_groups)
     est = var = base = 0.0
-    for level, g in df.groupby(segment, sort=True):
+    for level, g in eligible_groups:
         gt = g[variant_col] == treatment
-        if gt.sum() < 2 or (~gt).sum() < 2:
-            continue
         r = welch_ttest(g.loc[~gt, metric], g.loc[gt, metric], alpha)
-        w = len(g) / len(df)
+        w = len(g) / eligible_n
         est += w * r["diff"]
         var += w**2 * r["se"] ** 2
         base += w * r["mean_control"]
@@ -243,6 +258,8 @@ def segment_effects(
     return {
         "segment": segment,
         "levels": levels,
+        "excluded_levels": excluded_levels,
+        "eligible_sample_fraction": eligible_n / len(df),
         "aggregate": {
             k: aggregate[k] for k in ("diff", "relative_lift", "ci_low", "ci_high", "p_value")
         },

@@ -88,6 +88,33 @@ def test_segment_effects_detects_reversal_and_stratifies():
     assert r["max_treatment_share_gap"] == pytest.approx(0.5)
 
 
+def test_segment_effects_renormalizes_weights_and_reports_excluded_levels():
+    rows = []
+    for variant, values in (("control", [0, 1, 0, 1]), ("treatment", [2, 3, 2, 3])):
+        rows.extend({"variant": variant, "seg": "eligible", "y": value} for value in values)
+    rows.extend({"variant": "control", "seg": "rare", "y": 0.0} for _ in range(99))
+    rows.append({"variant": "treatment", "seg": "rare", "y": 1.0})
+
+    result = st.segment_effects(pd.DataFrame(rows), "seg", "y")
+
+    assert result["stratified"]["diff"] == pytest.approx(2.0)
+    assert result["levels"]["eligible"]["weight"] == pytest.approx(1.0)
+    assert result["excluded_levels"] == ["rare"]
+    assert result["eligible_sample_fraction"] == pytest.approx(8 / 108)
+
+
+def test_segment_effects_rejects_when_no_level_has_two_users_per_arm():
+    frame = pd.DataFrame(
+        [
+            {"variant": "control", "seg": "rare", "y": 0.0},
+            {"variant": "treatment", "seg": "rare", "y": 1.0},
+        ]
+    )
+
+    with pytest.raises(ValueError, match="no segment level has at least two observations"):
+        st.segment_effects(frame, "seg", "y")
+
+
 def test_effect_over_time_shows_decay():
     rng = np.random.default_rng(2)
     users = np.arange(2000)

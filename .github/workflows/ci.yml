@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Rajkumar-Ravichandran/ds-agent-core
+          ref: f9544ad4ac8ae1cd2d1b6b603ffb9a45f9ca8fdd
+          path: ds-agent-core
+      - uses: actions/checkout@v7
+        with:
+          path: ds-decision-agents
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install uv
+        run: python -m pip install uv
+      - name: Install project and sibling dependency
+        working-directory: ds-decision-agents
+        run: uv sync --python 3.11
+      - name: Lint
+        working-directory: ds-decision-agents
+        run: uv run ruff check src tests
+      - name: Check formatting
+        working-directory: ds-decision-agents
+        run: uv run ruff format --check src tests
+      - name: Test
+        working-directory: ds-decision-agents
+        run: uv run pytest -q

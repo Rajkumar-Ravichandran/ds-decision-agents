@@ -20,6 +20,8 @@ these simulators as a benchmark and RL environment.
 
 ## Setup
 
+Requires Python 3.13–3.15 and `uv`.
+
 Clone [`ds-agent-core`](https://github.com/Rajkumar-Ravichandran/ds-agent-core) next to this folder, then:
 
 ```bash

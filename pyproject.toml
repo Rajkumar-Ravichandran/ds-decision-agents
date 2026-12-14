@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Statistical decision agents (experimentation, metric investigation, causal inference) graded against simulators that know the truth."
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.13,<3.16"
 dependencies = [
     "ds-agent-core",
     "duckdb>=1.1",
@@ -41,7 +41,7 @@ default = true
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

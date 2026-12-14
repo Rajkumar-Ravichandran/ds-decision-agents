@@ -33,10 +33,13 @@ def _kind(summary: dict[str, Any]) -> str:
 
 def report(runs: list[str], runs_dir: Path = RUNS_DIR) -> str:
     rows: dict[str, list[str]] = {"abtest": [], "causal": [], "rca": []}
+    missing = [name for name in runs if not (runs_dir / name / "summary.json").is_file()]
+    if missing:
+        names = ", ".join(repr(name) for name in missing)
+        raise FileNotFoundError(f"Missing summary.json for requested run(s): {names}")
+
     for name in runs:
         f = runs_dir / name / "summary.json"
-        if not f.exists():
-            continue
         s = json.loads(f.read_text())
         kind = _kind(s)
         if kind == "abtest":

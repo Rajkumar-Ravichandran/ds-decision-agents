@@ -105,7 +105,10 @@ def report_cmd(
     from dsal.report import report
 
     names = runs or sorted(p.name for p in RUNS_DIR.glob("*") if (p / "summary.json").exists())
-    text = report(names)
+    try:
+        text = report(names)
+    except FileNotFoundError as exc:
+        raise typer.BadParameter(str(exc), param_hint="RUN") from exc
     if out:
         Path(out).write_text(text)
     console.print(text)

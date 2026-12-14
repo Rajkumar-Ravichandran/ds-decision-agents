@@ -8,6 +8,8 @@ import typer
 from dotenv import load_dotenv
 from rich.console import Console
 
+from dsal.run_paths import validate_run_name
+
 load_dotenv()
 app = typer.Typer(
     no_args_is_help=True,
@@ -20,9 +22,18 @@ def _seeds(text: str) -> list[int]:
     return [int(x) for x in text.split(",")]
 
 
+def _run_name(name: str) -> str:
+    try:
+        return validate_run_name(name)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--name") from exc
+
+
 @app.command("abtest")
 def abtest(
-    name: str = typer.Option(..., help="Run name (directory under the runs folder)."),
+    name: str = typer.Option(
+        ..., help="Run name (directory under the runs folder).", callback=_run_name
+    ),
     model: str = typer.Option(
         None, help="LiteLLM model, or 'rules' for the decision-tree baseline"
     ),
@@ -40,7 +51,9 @@ def abtest(
 
 @app.command("causal")
 def causal(
-    name: str = typer.Option(..., help="Run name (directory under the runs folder)."),
+    name: str = typer.Option(
+        ..., help="Run name (directory under the runs folder).", callback=_run_name
+    ),
     model: str = typer.Option(
         None, help="LiteLLM model, or baseline:adjust_all / baseline:design_rules"
     ),
@@ -64,7 +77,9 @@ def causal(
 
 @app.command("rca")
 def rca(
-    name: str = typer.Option(..., help="Run name (directory under the runs folder)."),
+    name: str = typer.Option(
+        ..., help="Run name (directory under the runs folder).", callback=_run_name
+    ),
     model: str = typer.Option(None, help="LiteLLM model; ignored with --baseline"),
     baseline: bool = typer.Option(
         False, help="Deterministic significance + top-contributor baseline"
@@ -108,6 +123,8 @@ def report_cmd(
     try:
         text = report(names)
     except FileNotFoundError as exc:
+        raise typer.BadParameter(str(exc), param_hint="RUN") from exc
+    except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="RUN") from exc
     if out:
         Path(out).write_text(text)

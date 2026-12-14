@@ -22,6 +22,7 @@ from dsal.causal.agent import BASELINES, CausalResult, Conclusion, run_baseline,
 from dsal.causal.simulator import ADJUSTMENT_STRATEGIES, Scenario, Truth, generate_scenarios
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
+from dsal.run_paths import RUN_FILES, run_directory, run_file, validate_run_name
 from dsal.stats import item_bootstrap
 from dsal.tracing import Emit, EventLog
 
@@ -192,7 +193,7 @@ def make_runner(model: ChatModel | str, max_steps: int = 12, temperature: float 
 
 
 def read_results(run_dir: Path) -> list[dict[str, Any]]:
-    path = Path(run_dir) / "results.jsonl"
+    path = run_file(run_dir, "results.jsonl")
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
@@ -241,14 +242,16 @@ def run_causal_eval(
     tier: str = "standard",
 ) -> Path:
     """Run every (scenario, seed) pair of the tier ("standard", "hard" or "all")."""
+    validate_run_name(name)
     model_name = model if isinstance(model, str) else model.name
     cfg = CausalRunConfig(
         name, model_name, list(seeds), n_scenarios, scenario_seed, workers, max_steps, tier
     )
-    run_dir = Path(runs_dir or RUNS_DIR) / name
+    run_dir = run_directory(runs_dir or RUNS_DIR, name)
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "config.json").write_text(json.dumps(cfg.to_dict(), indent=2))
-    log = EventLog(run_dir / "events.jsonl")
+    artifact_paths = {filename: run_file(run_dir, filename) for filename in RUN_FILES}
+    artifact_paths["config.json"].write_text(json.dumps(cfg.to_dict(), indent=2))
+    log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["item_id"], r["seed"]) for r in read_results(run_dir)}
     write_lock = threading.Lock()
     runner = make_runner(model, max_steps, temperature)
@@ -261,7 +264,7 @@ def run_causal_eval(
         except Exception as e:
             res = CausalResult(sc.id, None, stopped_reason=f"crash: {e}"[:300])
         row = result_row(sc, seed, res)
-        with write_lock, (run_dir / "results.jsonl").open("a") as f:
+        with write_lock, artifact_paths["results.jsonl"].open("a") as f:
             f.write(json.dumps(row, default=str) + "\n")
         return row
 
@@ -274,7 +277,7 @@ def run_causal_eval(
                 on_result(row)
 
     summary = summarize(read_results(run_dir))
-    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    artifact_paths["summary.json"].write_text(json.dumps(summary, indent=2))
     return run_dir
 
 

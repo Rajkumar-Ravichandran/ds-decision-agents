@@ -22,6 +22,7 @@ from dsal.abtest.agent import AgentRun, rules_policy, run_agent, score_decision
 from dsal.abtest.simulator import ScenarioSpec, build_scenario, make_specs
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
+from dsal.run_paths import RUN_FILES, run_directory, run_file, validate_run_name
 from dsal.stats import item_bootstrap, wilson
 from dsal.tracing import EventLog
 
@@ -29,7 +30,7 @@ RUNS_DIR = DATA_HOME / "runs"
 
 
 def read_results(run_dir: Path) -> list[dict[str, Any]]:
-    path = Path(run_dir) / "results.jsonl"
+    path = run_file(run_dir, "results.jsonl")
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
@@ -47,14 +48,16 @@ def run_abtest_eval(
     run_dir: Path | None = None,
     on_result: Callable[[dict[str, Any]], None] | None = None,
 ) -> Path:
+    validate_run_name(name)
     seeds = list(seeds) if seeds is not None else [0]
     is_rules = model == "rules"
     chat: ChatModel | None = None
     if not is_rules:
         chat = LiteLLMModel(model, temperature=temperature) if isinstance(model, str) else model
     model_name = "rules" if is_rules else chat.name  # type: ignore[union-attr]
-    run_dir = Path(run_dir or RUNS_DIR / name)
+    run_dir = Path(run_dir) if run_dir is not None else run_directory(RUNS_DIR, name)
     run_dir.mkdir(parents=True, exist_ok=True)
+    artifact_paths = {filename: run_file(run_dir, filename) for filename in RUN_FILES}
     config = {
         "name": name,
         "kind": "abtest",
@@ -66,8 +69,8 @@ def run_abtest_eval(
         "temperature": temperature,
         "max_steps": max_steps,
     }
-    (run_dir / "config.json").write_text(json.dumps(config, indent=2))
-    log = EventLog(run_dir / "events.jsonl")
+    artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
+    log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["scenario_id"], r["seed"]) for r in read_results(run_dir)}
     write_lock = threading.Lock()
 
@@ -119,7 +122,7 @@ def run_abtest_eval(
                 "rules_decision": rules_score["decision"],
                 "rules_correct": rules_score["correct"],
             }
-            with write_lock, (run_dir / "results.jsonl").open("a") as f:
+            with write_lock, artifact_paths["results.jsonl"].open("a") as f:
                 f.write(json.dumps(row, default=str) + "\n")
             rows.append(row)
         return rows
@@ -137,7 +140,7 @@ def run_abtest_eval(
                     on_result(row)
 
     summary = summarize(read_results(run_dir))
-    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    artifact_paths["summary.json"].write_text(json.dumps(summary, indent=2))
     return run_dir
 
 

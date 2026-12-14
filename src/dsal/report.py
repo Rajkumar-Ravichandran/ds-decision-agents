@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from dsal.paths import RUNS_DIR
+from dsal.run_paths import run_directory, run_file
 
 
 def _pct(x: Any) -> str:
@@ -33,13 +34,15 @@ def _kind(summary: dict[str, Any]) -> str:
 
 def report(runs: list[str], runs_dir: Path = RUNS_DIR) -> str:
     rows: dict[str, list[str]] = {"abtest": [], "causal": [], "rca": []}
-    missing = [name for name in runs if not (runs_dir / name / "summary.json").is_file()]
+    run_dirs = {name: run_directory(runs_dir, name) for name in runs}
+    summaries = {name: run_file(directory, "summary.json") for name, directory in run_dirs.items()}
+    missing = [name for name in runs if not summaries[name].is_file()]
     if missing:
         names = ", ".join(repr(name) for name in missing)
         raise FileNotFoundError(f"Missing summary.json for requested run(s): {names}")
 
     for name in runs:
-        f = runs_dir / name / "summary.json"
+        f = summaries[name]
         s = json.loads(f.read_text())
         kind = _kind(s)
         if kind == "abtest":

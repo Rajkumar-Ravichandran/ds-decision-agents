@@ -39,6 +39,40 @@ def test_report_lists_all_missing_runs_before_rendering(tmp_path):
         report(["missing-a", "missing-b"], runs_dir=tmp_path)
 
 
+def test_report_rejects_a_run_name_that_traverses_outside_the_runs_folder(tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "summary.json").write_text(
+        json.dumps(
+            {
+                "n_items": 1,
+                "exact_match": {"value": 0.5},
+                "exact_match_ci95": [0.1, 0.9],
+                "precision": 0.4,
+                "recall": 0.6,
+                "false_incident_rate": {"value": 0.2},
+            }
+        )
+    )
+
+    with pytest.raises(ValueError, match="single directory name"):
+        report(["../outside"], runs_dir=runs)
+
+
+def test_report_rejects_symlinked_summary_file(tmp_path):
+    runs = tmp_path / "runs"
+    run_dir = runs / "safe-run"
+    run_dir.mkdir(parents=True)
+    outside_summary = tmp_path / "outside-summary.json"
+    outside_summary.write_text("{}")
+    (run_dir / "summary.json").symlink_to(outside_summary)
+
+    with pytest.raises(ValueError, match="must not be a symlink"):
+        report(["safe-run"], runs_dir=runs)
+
+
 def test_report_cli_shows_missing_runs_as_a_parameter_error(monkeypatch, tmp_path):
     monkeypatch.setattr(dsal.paths, "RUNS_DIR", tmp_path)
 
@@ -47,3 +81,16 @@ def test_report_cli_shows_missing_runs_as_a_parameter_error(monkeypatch, tmp_pat
     assert result.exit_code == 2
     assert "Missing summary.json" in result.output
     assert "missing-run" in result.output
+
+
+def test_report_cli_rejects_path_traversal_as_a_parameter_error(monkeypatch, tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "summary.json").write_text("{}")
+    monkeypatch.setattr(dsal.paths, "RUNS_DIR", runs)
+
+    result = CliRunner().invoke(app, ["report", "../outside"])
+
+    assert result.exit_code == 2
+    assert "single directory name" in result.output

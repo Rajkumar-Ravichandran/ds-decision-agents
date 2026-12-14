@@ -25,6 +25,7 @@ from dsal.paths import DATA_HOME
 from dsal.rca.agent import RCAResult, baseline_report, investigate
 from dsal.rca.baselines import multi_cause_report
 from dsal.rca.scenarios import Scenario, Truth, build_scenarios
+from dsal.run_paths import RUN_FILES, run_directory, run_file, validate_run_name
 from dsal.stats import item_bootstrap
 from dsal.tracing import EventLog
 
@@ -94,7 +95,7 @@ def score_report(report: dict[str, Any] | None, truth: Truth) -> dict[str, Any]:
 
 
 def read_results(run_dir: Path) -> list[dict[str, Any]]:
-    path = Path(run_dir) / "results.jsonl"
+    path = run_file(run_dir, "results.jsonl")
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
@@ -118,6 +119,7 @@ def run_rca_eval(
     (scenario, seed)."""
     if mode not in ("agent", "baseline", "baseline_multi"):
         raise ValueError("mode must be 'agent', 'baseline', or 'baseline_multi'")
+    validate_run_name(name)
     chat: ChatModel | None = None
     if mode == "agent":
         chat = LiteLLMModel(model, temperature=temperature) if isinstance(model, str) else model
@@ -133,10 +135,11 @@ def run_rca_eval(
         temperature=temperature,
         max_steps=max_steps,
     )
-    run_dir = Path(runs_dir or RUNS_DIR) / name
+    run_dir = run_directory(runs_dir or RUNS_DIR, name)
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "config.json").write_text(json.dumps(asdict(cfg), indent=2))
-    log = EventLog(run_dir / "events.jsonl")
+    artifact_paths = {filename: run_file(run_dir, filename) for filename in RUN_FILES}
+    artifact_paths["config.json"].write_text(json.dumps(asdict(cfg), indent=2))
+    log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["item_id"], r["seed"]) for r in read_results(run_dir)}
     write_lock = threading.Lock()
     scenarios = build_scenarios(n_scenarios, scenario_seed)
@@ -175,7 +178,7 @@ def run_rca_eval(
             "prompt_tokens": ep.prompt_tokens if ep else 0,
             "completion_tokens": ep.completion_tokens if ep else 0,
         }
-        with write_lock, (run_dir / "results.jsonl").open("a") as f:
+        with write_lock, artifact_paths["results.jsonl"].open("a") as f:
             f.write(json.dumps(row, default=str) + "\n")
         return row
 
@@ -185,7 +188,7 @@ def run_rca_eval(
             fut.result()
 
     summary = summarize(read_results(run_dir))
-    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    artifact_paths["summary.json"].write_text(json.dumps(summary, indent=2))
     return run_dir
 
 

@@ -125,6 +125,27 @@ def test_bad_inputs_raise():
         E.regression_adjustment(df.assign(t=[0, 1, 1]), "t", "y", ["nope"])
 
 
+def test_naive_difference_rejects_single_observation_in_either_group():
+    treated_singleton = pd.DataFrame({"t": [0, 0, 1], "y": [1.0, 3.0, 5.0]})
+    control_singleton = pd.DataFrame({"t": [0, 1, 1], "y": [1.0, 3.0, 5.0]})
+
+    for df in (treated_singleton, control_singleton):
+        with pytest.raises(ValueError, match="two observations per treatment group"):
+            E.naive_difference(df, "t", "y")
+
+
+def test_binary_treatment_rejects_empty_input():
+    empty = pd.DataFrame({"t": pd.Series(dtype=float), "y": pd.Series(dtype=float)})
+    with pytest.raises(ValueError, match="At least one observation"):
+        E.naive_difference(empty, "t", "y")
+
+
+def test_balance_rejects_singleton_group_when_covariates_are_present():
+    df = pd.DataFrame({"t": [0, 0, 1], "x": [1.0, 3.0, 5.0]})
+    with pytest.raises(ValueError, match="two observations per treatment group"):
+        E.balance(df, "t", ["x"])
+
+
 @pytest.mark.parametrize("infinite", [float("inf"), float("-inf")])
 def test_estimators_reject_infinite_numeric_inputs(infinite):
     df = pd.DataFrame({"t": [0, 1, 0, 1], "x": [0.0, 1.0, -1.0, 2.0], "y": [1.0, 2.0, 0.0, 3.0]})

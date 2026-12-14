@@ -77,6 +77,8 @@ def _numeric(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
 
 def _binary(df: pd.DataFrame, col: str) -> np.ndarray:
     t = _numeric(df, [col])[col].to_numpy()
+    if t.size == 0:
+        raise ValueError("At least one observation is required")
     if not np.isin(t, [0.0, 1.0]).all():
         raise ValueError(f"{col} must be a 0/1 treatment indicator")
     if t.min() == t.max():
@@ -88,6 +90,10 @@ def naive_difference(df: pd.DataFrame, treatment: str, outcome: str) -> Estimate
     t = _binary(df, treatment)
     y = _numeric(df, [outcome])[outcome].to_numpy()
     y1, y0 = y[t == 1], y[t == 0]
+    if len(y1) < 2 or len(y0) < 2:
+        raise ValueError(
+            "At least two observations per treatment group are required for a standard error"
+        )
     est = float(y1.mean() - y0.mean())
     se = float(np.sqrt(y1.var(ddof=1) / len(y1) + y0.var(ddof=1) / len(y0)))
     lo, hi = _interval(est, se)
@@ -148,6 +154,10 @@ def balance(
     """Standardized mean difference per covariate; the scale uses unweighted group variances."""
     t = _binary(df, treatment)
     w = np.ones(len(t)) if weights is None else np.asarray(weights, dtype=float)
+    if covariates and (np.count_nonzero(t == 1) < 2 or np.count_nonzero(t == 0) < 2):
+        raise ValueError(
+            "At least two observations per treatment group are required to estimate balance"
+        )
     out = {}
     for c in covariates:
         x = _numeric(df, [c])[c].to_numpy()

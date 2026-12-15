@@ -153,3 +153,11 @@ def test_estimators_reject_infinite_numeric_inputs(infinite):
 
     with pytest.raises(ValueError, match="finite numeric values"):
         E.naive_difference(df, "t", "y")
+
+
+def test_balance_reports_undefined_smd_for_zero_variance_with_different_means():
+    separated = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 0.0, 1.0, 1.0]})
+    identical = pd.DataFrame({"t": [0, 0, 1, 1], "x": [1.0, 1.0, 1.0, 1.0]})
+
+    assert E.balance(separated, "t", ["x"])["x"] is None
+    assert E.balance(identical, "t", ["x"])["x"] == 0.0

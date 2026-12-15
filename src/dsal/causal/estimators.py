@@ -150,8 +150,8 @@ def _weighted_mean_var(x: np.ndarray, w: np.ndarray) -> tuple[float, float]:
 
 def balance(
     df: pd.DataFrame, treatment: str, covariates: list[str], weights: np.ndarray | None = None
-) -> dict[str, float]:
-    """Standardized mean difference per covariate; the scale uses unweighted group variances."""
+) -> dict[str, float | None]:
+    """Standardized mean difference per covariate; undefined values are None."""
     t = _binary(df, treatment)
     w = np.ones(len(t)) if weights is None else np.asarray(weights, dtype=float)
     if covariates and (np.count_nonzero(t == 1) < 2 or np.count_nonzero(t == 0) < 2):
@@ -164,7 +164,8 @@ def balance(
         scale = np.sqrt((x[t == 1].var(ddof=1) + x[t == 0].var(ddof=1)) / 2)
         m1, _ = _weighted_mean_var(x[t == 1], w[t == 1])
         m0, _ = _weighted_mean_var(x[t == 0], w[t == 0])
-        out[c] = float((m1 - m0) / scale) if scale > 0 else 0.0
+        difference = m1 - m0
+        out[c] = float(difference / scale) if scale > 0 else (0.0 if difference == 0 else None)
     return out
 
 
@@ -184,6 +185,12 @@ def overlap(
 
     before = balance(df, treatment, covariates)
     after = balance(df, treatment, covariates, w)
+
+    def max_abs_smd(values: dict[str, float | None]) -> float | None:
+        if any(value is None for value in values.values()):
+            return None
+        return max((abs(value) for value in values.values() if value is not None), default=0.0)
+
     return {
         "propensity_treated": quantiles(e[t == 1]),
         "propensity_control": quantiles(e[t == 0]),
@@ -192,8 +199,8 @@ def overlap(
         "ess_control": ess(w[t == 0]),
         "smd_before": before,
         "smd_after": after,
-        "max_abs_smd_before": max((abs(v) for v in before.values()), default=0.0),
-        "max_abs_smd_after": max((abs(v) for v in after.values()), default=0.0),
+        "max_abs_smd_before": max_abs_smd(before),
+        "max_abs_smd_after": max_abs_smd(after),
     }
 
 

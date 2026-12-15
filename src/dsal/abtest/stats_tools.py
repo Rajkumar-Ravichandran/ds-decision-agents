@@ -7,6 +7,7 @@ reported as booleans, but nothing here returns a decision; deciding is the calle
 from __future__ import annotations
 
 import math
+from numbers import Integral
 from typing import Any
 
 import numpy as np
@@ -112,6 +113,9 @@ def two_proportion_ztest(
     """Pooled z-test for p_t - p_c with a Newcombe-Wilson confidence interval."""
     if not 0 < alpha < 1:
         raise ValueError("alpha must be between 0 and 1")
+    counts = (successes_c, n_c, successes_t, n_t)
+    if any(isinstance(value, bool) or not isinstance(value, Integral) for value in counts):
+        raise ValueError("success counts and sample sizes must be integers")
     if n_c <= 0 or n_t <= 0:
         raise ValueError("each arm must have at least one observation")
     if not 0 <= successes_c <= n_c or not 0 <= successes_t <= n_t:

@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 from statsmodels.stats.power import NormalIndPower
-from statsmodels.stats.proportion import proportions_ztest
+from statsmodels.stats.proportion import confint_proportions_2indep, proportions_ztest
 
 from dsal.abtest import stats_tools as st
 
@@ -34,9 +34,27 @@ def test_welch_rejects_degenerate_and_invalid_samples():
 def test_two_proportion_matches_statsmodels():
     r = st.two_proportion_ztest(200, 10000, 260, 10000)
     z, p = proportions_ztest([260, 200], [10000, 10000])
+    ci = confint_proportions_2indep(260, 10000, 200, 10000, method="newcomb")
     assert r["z"] == pytest.approx(z) and r["p_value"] == pytest.approx(p)
     assert r["diff"] == pytest.approx(0.006)
-    assert r["ci_low"] < 0.006 < r["ci_high"]
+    assert (r["ci_low"], r["ci_high"]) == pytest.approx(ci)
+
+
+def test_two_proportion_newcombe_interval_stays_informative_at_rate_boundaries():
+    all_success = st.two_proportion_ztest(0, 100, 100, 100)
+    assert all_success["ci_low"] < all_success["diff"] == all_success["ci_high"]
+
+    no_success = st.two_proportion_ztest(0, 100, 0, 100)
+    assert no_success["ci_low"] < 0 < no_success["ci_high"]
+
+
+def test_two_proportion_rejects_invalid_counts_and_alpha():
+    with pytest.raises(ValueError, match="at least one observation"):
+        st.two_proportion_ztest(0, 0, 1, 1)
+    with pytest.raises(ValueError, match="success counts"):
+        st.two_proportion_ztest(2, 1, 0, 1)
+    with pytest.raises(ValueError, match="alpha"):
+        st.two_proportion_ztest(0, 1, 1, 1, alpha=0)
 
 
 def test_srm_matches_chisquare():

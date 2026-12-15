@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scipy import stats
+from statsmodels.stats.proportion import confint_proportions_2indep
 
 
 def _z(q: float) -> float:
@@ -108,14 +109,22 @@ def welch_ttest(control: np.ndarray, treatment: np.ndarray, alpha: float = 0.05)
 def two_proportion_ztest(
     successes_c: int, n_c: int, successes_t: int, n_t: int, alpha: float = 0.05
 ) -> dict[str, Any]:
-    """Pooled z-test for p_t - p_c; the CI uses the unpooled standard error."""
+    """Pooled z-test for p_t - p_c with a Newcombe-Wilson confidence interval."""
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1")
+    if n_c <= 0 or n_t <= 0:
+        raise ValueError("each arm must have at least one observation")
+    if not 0 <= successes_c <= n_c or not 0 <= successes_t <= n_t:
+        raise ValueError("success counts must be between zero and the arm sample size")
     pc, pt = successes_c / n_c, successes_t / n_t
     pooled = (successes_c + successes_t) / (n_c + n_t)
     se_pooled = math.sqrt(pooled * (1 - pooled) * (1 / n_c + 1 / n_t))
     se = math.sqrt(pc * (1 - pc) / n_c + pt * (1 - pt) / n_t)
     diff = pt - pc
     z = diff / se_pooled if se_pooled > 0 else 0.0
-    half = _z(1 - alpha / 2) * se
+    ci_low, ci_high = confint_proportions_2indep(
+        successes_t, n_t, successes_c, n_c, method="newcomb", alpha=alpha
+    )
     return {
         "n_control": n_c,
         "n_treatment": n_t,
@@ -125,8 +134,8 @@ def two_proportion_ztest(
         "se": se,
         "z": z,
         "p_value": float(2 * stats.norm.sf(abs(z))),
-        "ci_low": diff - half,
-        "ci_high": diff + half,
+        "ci_low": float(ci_low),
+        "ci_high": float(ci_high),
         "relative_lift": diff / pc if pc else float("nan"),
         "alpha": alpha,
     }

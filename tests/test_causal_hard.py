@@ -280,6 +280,26 @@ def test_staggered_did_matches_manual_group_time_means_and_recovers_truth():
     assert pre and all(abs(c["att"]) < 4 * c["se"] for c in pre)
 
 
+def test_staggered_did_is_invariant_to_nonconsecutive_numeric_period_labels():
+    df, _ = _staggered_panel(seed=12, units=200, periods=8)
+    expected = E.staggered_did(df, "u", "p", "d", "y")
+    labels = [1, 3, 5, 8, 13, 21, 34, 55]
+    remapped = df.assign(p=df["p"].map(dict(enumerate(labels))))
+    actual = E.staggered_did(remapped, "u", "p", "d", "y")
+
+    assert actual.estimate == pytest.approx(expected.estimate)
+    assert actual.se == pytest.approx(expected.se)
+    assert [cell["event_time"] for cell in actual.diagnostics["event_time"]] == [
+        cell["event_time"] for cell in expected.diagnostics["event_time"]
+    ]
+    for actual_cell, expected_cell in zip(
+        actual.diagnostics["group_time"], expected.diagnostics["group_time"], strict=True
+    ):
+        assert actual_cell["cohort"] == labels[expected_cell["cohort"]]
+        assert actual_cell["period"] == labels[expected_cell["period"]]
+        assert actual_cell["att"] == pytest.approx(expected_cell["att"])
+
+
 def test_staggered_did_interval_is_calibrated():
     hits, zs = [], []
     for seed in range(40):

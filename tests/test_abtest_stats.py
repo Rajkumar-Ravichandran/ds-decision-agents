@@ -20,6 +20,17 @@ def test_welch_matches_scipy():
     assert r["relative_lift"] == pytest.approx(r["diff"] / c.mean())
 
 
+def test_welch_rejects_degenerate_and_invalid_samples():
+    with pytest.raises(ValueError, match="both arms have zero variance"):
+        st.welch_ttest(np.ones(8), np.full(8, 2.0))
+    with pytest.raises(ValueError, match="at least two observations"):
+        st.welch_ttest(np.array([1.0]), np.array([2.0, 3.0]))
+    with pytest.raises(ValueError, match="finite values"):
+        st.welch_ttest(np.array([1.0, np.nan]), np.array([2.0, 3.0]))
+    with pytest.raises(ValueError, match="alpha"):
+        st.welch_ttest(np.array([1.0, 2.0]), np.array([2.0, 3.0]), alpha=1.0)
+
+
 def test_two_proportion_matches_statsmodels():
     r = st.two_proportion_ztest(200, 10000, 260, 10000)
     z, p = proportions_ztest([260, 200], [10000, 10000])
@@ -56,6 +67,13 @@ def test_cuped_reduces_variance_and_stays_unbiased():
     assert r["se"] < 0.5 * plain["se"]
     assert r["ci_low"] < 1.0 < r["ci_high"]
     assert r["variance_reduction"] == pytest.approx(np.corrcoef(x, y)[0, 1] ** 2, abs=0.02)
+
+
+def test_cuped_rejects_misaligned_or_constant_covariates():
+    with pytest.raises(ValueError, match="match its covariate"):
+        st.cuped(np.array([1.0, 2.0]), np.array([1.0]), np.array([2.0, 3.0]), np.array([1.0, 2.0]))
+    with pytest.raises(ValueError, match="non-zero variance"):
+        st.cuped(np.array([1.0, 2.0]), np.ones(2), np.array([2.0, 3.0]), np.ones(2))
 
 
 def test_non_inferiority_and_guardrail_margin():

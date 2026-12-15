@@ -67,13 +67,23 @@ def srm_test(observed: list[int], expected_shares: list[float]) -> dict[str, Any
 def welch_ttest(control: np.ndarray, treatment: np.ndarray, alpha: float = 0.05) -> dict[str, Any]:
     """Difference in means (treatment - control) with a Welch t-test and CI."""
     c, t = np.asarray(control, dtype=float), np.asarray(treatment, dtype=float)
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1")
+    if c.ndim != 1 or t.ndim != 1:
+        raise ValueError("control and treatment samples must be one-dimensional")
     nc, nt = len(c), len(t)
+    if nc < 2 or nt < 2:
+        raise ValueError("Welch's t-test needs at least two observations in each arm")
+    if not np.isfinite(c).all() or not np.isfinite(t).all():
+        raise ValueError("control and treatment samples must contain only finite values")
     mc, mt = float(c.mean()), float(t.mean())
     vc, vt = float(c.var(ddof=1)) / nc, float(t.var(ddof=1)) / nt
     se = math.sqrt(vc + vt)
+    if se == 0:
+        raise ValueError("Welch's t-test is undefined when both arms have zero variance")
     diff = mt - mc
-    df = (vc + vt) ** 2 / (vc**2 / (nc - 1) + vt**2 / (nt - 1)) if se > 0 else float(nc + nt - 2)
-    tstat = diff / se if se > 0 else 0.0
+    df = (vc + vt) ** 2 / (vc**2 / (nc - 1) + vt**2 / (nt - 1))
+    tstat = diff / se
     p = float(2 * stats.t.sf(abs(tstat), df))
     half = float(stats.t.ppf(1 - alpha / 2, df)) * se
     return {
@@ -132,8 +142,19 @@ def cuped(
     """CUPED: Welch test on y - theta * (x - mean(x)), theta pooled over both arms."""
     yc, xc = np.asarray(y_control, float), np.asarray(x_control, float)
     yt, xt = np.asarray(y_treatment, float), np.asarray(x_treatment, float)
+    if yc.ndim != 1 or yt.ndim != 1 or xc.ndim != 1 or xt.ndim != 1:
+        raise ValueError("CUPED samples must be one-dimensional")
+    if len(yc) != len(xc) or len(yt) != len(xt):
+        raise ValueError("each CUPED outcome sample must match its covariate sample")
+    if len(yc) < 2 or len(yt) < 2:
+        raise ValueError("CUPED needs at least two observations in each arm")
+    if not all(np.isfinite(sample).all() for sample in (yc, xc, yt, xt)):
+        raise ValueError("CUPED samples must contain only finite values")
     x, y = np.concatenate([xc, xt]), np.concatenate([yc, yt])
-    theta = float(np.cov(x, y, ddof=1)[0, 1] / x.var(ddof=1))
+    x_variance = float(x.var(ddof=1))
+    if x_variance == 0:
+        raise ValueError("CUPED covariate must have non-zero variance")
+    theta = float(np.cov(x, y, ddof=1)[0, 1] / x_variance)
     xbar = float(x.mean())
     adj_c, adj_t = yc - theta * (xc - xbar), yt - theta * (xt - xbar)
     out = welch_ttest(adj_c, adj_t, alpha)

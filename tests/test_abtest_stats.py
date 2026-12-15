@@ -48,6 +48,21 @@ def test_two_proportion_newcombe_interval_stays_informative_at_rate_boundaries()
     assert no_success["ci_low"] < 0 < no_success["ci_high"]
 
 
+@pytest.mark.parametrize(
+    "counts",
+    [
+        (1.5, 10, 4, 10),
+        (1, 10.5, 4, 10),
+        (1, 10, 4.5, 10),
+        (1, 10, 4, 10.5),
+        (True, 10, 4, 10),
+    ],
+)
+def test_two_proportion_rejects_non_integer_counts(counts):
+    with pytest.raises(ValueError, match="must be integers"):
+        st.two_proportion_ztest(*counts)
+
+
 def test_two_proportion_rejects_invalid_counts_and_alpha():
     with pytest.raises(ValueError, match="at least one observation"):
         st.two_proportion_ztest(0, 0, 1, 1)

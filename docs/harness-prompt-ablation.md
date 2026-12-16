@@ -63,6 +63,11 @@ Install the project with its sibling `ds-agent-core`, start Ollama, and confirm 
 It does not need a model API key. Do not commit raw run traces. Review the aggregate comparison
 before sharing it.
 
+Runs are resumable. Re-run the same command with the same configuration after interruption. The
+runner preserves completed scenario rows and retries rows whose `stopped_reason` is `crash`. It
+keeps the event log as an attempt history. A crash that happens again remains visible as a failed
+row, and the comparison tool rejects either run until all paired cases complete without crashes.
+
 ```sh
 export LITELLM_LOCAL_MODEL_COST_MAP=true
 DSAL_MODEL_REVISION=7f3251fa6878 DSAL_MODEL=ollama_chat/qwen3.5:4b uv run decide abtest \

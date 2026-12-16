@@ -209,3 +209,40 @@ def test_eval_does_not_mix_prompt_styles_when_resuming_a_run(tmp_path):
 
     assert json.loads((run_dir / "config.json").read_text())["prompt_style"] == "guided"
     assert (run_dir / "results.jsonl").read_text() == original_results
+
+
+def test_eval_retries_crashed_rows_when_resuming(tmp_path, monkeypatch):
+    import dsal.abtest.evaluate as evaluate
+
+    attempts = 0
+
+    def fail_then_succeed(model, scenario, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("temporary local model failure")
+        return evaluate.rules_policy(scenario)
+
+    monkeypatch.setattr(evaluate, "run_agent", fail_then_succeed)
+    run_dir = tmp_path / "retry-crash"
+    model = FakeModel([])
+    options = {
+        "seeds": [0],
+        "workers": 1,
+        "n_scenarios": 1,
+        "prompt_style": "guided",
+        "run_dir": run_dir,
+    }
+
+    run_abtest_eval("retry-crash", model, **options)
+    first = read_results(run_dir)
+    assert len(first) == 1 and first[0]["stopped_reason"] == "crash"
+    prior_events = (run_dir / "events.jsonl").read_text()
+
+    run_abtest_eval("retry-crash", model, **options)
+
+    retried = read_results(run_dir)
+    assert len(retried) == 1 and retried[0]["stopped_reason"] == "final"
+    assert retried[0]["correct"] is True
+    assert attempts == 2
+    assert (run_dir / "events.jsonl").read_text().startswith(prior_events)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import tempfile
 import threading
 import time
 from collections import Counter, defaultdict
@@ -37,6 +38,31 @@ def read_results(run_dir: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def _remove_crashed_results_for_resume(run_dir: Path) -> list[dict[str, Any]]:
+    """Keep successful rows and make failed scenario/seed pairs eligible for a retry."""
+    rows = read_results(run_dir)
+    completed = [row for row in rows if row.get("stopped_reason") != "crash"]
+    if len(completed) == len(rows):
+        return rows
+
+    path = run_file(run_dir, "results.jsonl")
+    fd, temporary_name = tempfile.mkstemp(prefix=".results-", suffix=".jsonl", dir=run_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            for row in completed:
+                handle.write(json.dumps(row, default=str) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_name, path)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
+    return completed
 
 
 def run_abtest_eval(
@@ -96,7 +122,9 @@ def run_abtest_eval(
             raise ValueError("run configuration differs from existing artifacts; use a new run name")
     artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
     log = EventLog(artifact_paths["events.jsonl"])
-    done = {(r["scenario_id"], r["seed"]) for r in read_results(run_dir)}
+    done = {
+        (r["scenario_id"], r["seed"]) for r in _remove_crashed_results_for_resume(run_dir)
+    }
     write_lock = threading.Lock()
 
     def task(spec: ScenarioSpec) -> list[dict[str, Any]]:

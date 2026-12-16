@@ -64,7 +64,9 @@ model-selected tool sequence. Both conditions use the same decision policy, stat
 preregistration gate, scenarios, and scorer. This tests workflow-order guidance only. It does not
 reproduce shell access or model-managed context from Microsoft's [Freehand research](https://arxiv.org/abs/2612.02442).
 See the [protocol](docs/harness-prompt-ablation.md) for pairing, limits, and local commands. The
-development checks are excluded from the 45-case comparison.
+development checks are excluded from the 45-case comparison. A separately predeclared
+[model-seed sensitivity check](docs/qwen35-4b-seed-sensitivity-protocol.md) keeps its estimate
+separate from the original seed-0 result.
 
 ### Causal hard tier
 

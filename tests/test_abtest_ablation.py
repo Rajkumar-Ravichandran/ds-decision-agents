@@ -94,6 +94,26 @@ def test_comparison_uses_paired_scenario_bootstrap_and_safety_rates(tmp_path):
     assert "does not test shell access" in report["limits"][1]
 
 
+def test_comparison_pairs_multiple_model_seeds_within_each_scenario(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    guided_rows = _rows(correct_stop=False) + _rows(correct_stop=True)
+    unprescribed_rows = _rows(correct_stop=True) + _rows(correct_ship=False, correct_stop=True)
+    for rows in (guided_rows, unprescribed_rows):
+        for row in rows[2:]:
+            row["seed"] = 1
+    _make_run(guided, "guided", guided_rows, seeds=[0, 1])
+    _make_run(unprescribed, "unprescribed", unprescribed_rows, seeds=[0, 1])
+
+    report = compare_run_directories(guided, unprescribed)
+
+    assert report["scenario_count"] == 2
+    assert report["paired_decision_count"] == 4
+    assert report["seeds"] == [0, 1]
+    assert report["primary_accuracy"]["guided"] == 0.75
+    assert report["primary_accuracy"]["unprescribed"] == 0.75
+    assert report["primary_accuracy"]["difference_unprescribed_minus_guided"]["diff"] == 0.0
+
+
 @pytest.mark.parametrize(
     ("guided_style", "unprescribed_style", "message"),
     [

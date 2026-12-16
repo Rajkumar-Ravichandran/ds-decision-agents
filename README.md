@@ -66,7 +66,8 @@ reproduce shell access or model-managed context from Microsoft's [Freehand resea
 See the [protocol](docs/harness-prompt-ablation.md) for pairing, limits, and local commands. The
 development checks are excluded from the 45-case comparison. A separately predeclared
 [model-seed sensitivity check](docs/qwen35-4b-seed-sensitivity-protocol.md) keeps its estimate
-separate from the original seed-0 result.
+separate from the original seed-0 result. The [seed-1 aggregate](docs/qwen35-4b-model-seed-1-comparison.json)
+shows a smaller accuracy difference, with a bootstrap interval that includes zero.
 
 ### Causal hard tier
 

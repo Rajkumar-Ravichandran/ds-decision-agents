@@ -79,6 +79,7 @@ def _read_rows(path: Path, expected_style: str) -> dict[tuple[str, int], dict[st
             "latency_s",
             "prompt_tokens",
             "completion_tokens",
+            "stopped_reason",
         )
         for field in required:
             if field not in row:
@@ -87,8 +88,15 @@ def _read_rows(path: Path, expected_style: str) -> dict[tuple[str, int], dict[st
             not isinstance(row["truth"], str)
             or not isinstance(row["decision"], str)
             or not isinstance(row["family"], str)
+            or not isinstance(row["stopped_reason"], str)
         ):
-            raise ValueError(f"{path}, line {line_number}: truth, decision, and family must be strings")
+            raise ValueError(
+                f"{path}, line {line_number}: truth, decision, family, and stopped_reason must be strings"
+            )
+        if row["stopped_reason"] == "crash":
+            raise ValueError(
+                f"{path}, line {line_number}: model/tool crash makes this run invalid for comparison"
+            )
         if (
             not isinstance(row["acceptable"], list)
             or not row["acceptable"]

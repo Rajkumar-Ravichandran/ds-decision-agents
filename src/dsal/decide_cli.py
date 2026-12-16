@@ -39,13 +39,27 @@ def abtest(
     ),
     seeds: str = typer.Option("0"),
     n: int = typer.Option(45, help="Scenarios."),
+    scenario_seed: int = typer.Option(0, help="Fixed simulator seed shared by both conditions."),
     workers: int = typer.Option(4),
+    prompt_style: str = typer.Option(
+        "guided", help="Workflow prompt: guided or unprescribed tool order."
+    ),
 ) -> None:
     """Experimentation agent: preregister, analyze, decide; graded against known true effects."""
     from dsal.abtest.evaluate import run_abtest_eval
     from dsal.llm import default_model
 
-    run_dir = run_abtest_eval(name, model or default_model(), _seeds(seeds), workers, n)
+    if prompt_style not in ("guided", "unprescribed"):
+        raise typer.BadParameter("choose from guided, unprescribed", param_hint="--prompt-style")
+    run_dir = run_abtest_eval(
+        name,
+        model or default_model(),
+        _seeds(seeds),
+        workers,
+        n,
+        scenario_seed=scenario_seed,
+        prompt_style=prompt_style,
+    )
     console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
 
 

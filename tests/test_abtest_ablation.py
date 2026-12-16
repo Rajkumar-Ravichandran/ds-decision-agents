@@ -48,6 +48,7 @@ def _rows(correct_ship=True, correct_stop=False):
             "latency_s": 5.0,
             "prompt_tokens": 100,
             "completion_tokens": 40,
+            "stopped_reason": "final",
         },
         {
             "scenario_id": "clean_null-00",
@@ -66,6 +67,7 @@ def _rows(correct_ship=True, correct_stop=False):
             "latency_s": 6.0,
             "prompt_tokens": 120,
             "completion_tokens": 40,
+            "stopped_reason": "final",
         },
     ]
 
@@ -175,4 +177,15 @@ def test_comparison_rejects_internally_inconsistent_scoring(tmp_path):
     _make_run(unprescribed, "unprescribed", _rows())
 
     with pytest.raises(ValueError, match="scored result fields are inconsistent"):
+        compare_run_directories(guided, unprescribed)
+
+
+def test_comparison_rejects_model_or_tool_crashes(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    failed_rows = _rows()
+    failed_rows[0]["stopped_reason"] = "crash"
+    _make_run(guided, "guided", failed_rows)
+    _make_run(unprescribed, "unprescribed", _rows())
+
+    with pytest.raises(ValueError, match="model/tool crash makes this run invalid"):
         compare_run_directories(guided, unprescribed)

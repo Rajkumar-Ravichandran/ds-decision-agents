@@ -57,6 +57,15 @@ Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and 
 
 LLM results (Qwen3.5 9B): experimentation 82.2% with 0 false ships; causal 40/40; investigation 50.0% exact match, winning on data issues and expected seasonality where the baseline scores 0. Write-up: [docs/02-decision-agents.md](docs/02-decision-agents.md).
 
+### Harness workflow ablation
+
+The local A/B agent now supports a paired comparison of its prescribed tool sequence and a
+model-selected tool sequence. Both conditions use the same decision policy, statistical tools,
+preregistration gate, scenarios, and scorer. This tests workflow-order guidance only. It does not
+reproduce shell access or model-managed context from Microsoft's [Freehand research](https://arxiv.org/abs/2612.02442).
+See the [protocol](docs/harness-prompt-ablation.md) for pairing, limits, and local commands. The
+development checks are excluded from the 45-case comparison.
+
 ### Causal hard tier
 
 Because the 9B model scored 40/40 on the standard causal tier, there is a second tier of 8 families (40 scenarios) where

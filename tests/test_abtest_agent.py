@@ -2,7 +2,15 @@ import json
 
 import pytest
 
-from dsal.abtest.agent import ABTestEnv, rules_policy, run_agent, score_decision
+from dsal.abtest.agent import (
+    SYSTEM,
+    SYSTEM_CORE,
+    SYSTEM_UNPRESCRIBED,
+    ABTestEnv,
+    rules_policy,
+    run_agent,
+    score_decision,
+)
 from dsal.abtest.evaluate import read_results, run_abtest_eval, summarize
 from dsal.abtest.simulator import Truth, build_scenario, make_specs
 from dsal.llm import FakeModel, Reply
@@ -90,6 +98,28 @@ def test_end_to_end_fake_episode(clean_win):
     assert events.count("tool_call") == 8 and events[-1] == "final"
 
 
+def test_unprescribed_style_removes_workflow_order_but_keeps_common_policy(clean_win):
+    model = FakeModel(_script())
+
+    result = run_agent(model, clean_win, prompt_style="unprescribed")
+
+    assert result.final["decision"] == "ship"
+    assert model.seen[0][0]["content"] == SYSTEM_UNPRESCRIBED
+    assert "Decisions:" in SYSTEM_UNPRESCRIBED
+    assert "below 0.001" in SYSTEM_UNPRESCRIBED
+    assert "below 0.001" in SYSTEM
+    assert SYSTEM.startswith(SYSTEM_CORE)
+    assert SYSTEM_UNPRESCRIBED.startswith(SYSTEM_CORE)
+    assert "freeze an analysis plan before accessing outcome data" in SYSTEM_UNPRESCRIBED
+    assert "Workflow:" not in SYSTEM_UNPRESCRIBED
+    assert "Workflow:" in SYSTEM
+
+
+def test_run_agent_rejects_unknown_prompt_style(clean_win):
+    with pytest.raises(ValueError, match="prompt_style must be one of guided, unprescribed"):
+        run_agent(FakeModel([]), clean_win, prompt_style="minimal")
+
+
 def test_rules_policy_respects_gate(clean_win):
     res = rules_policy(clean_win)
     assert res.final["decision"] == "ship" and res.gate_refusals == 0
@@ -99,17 +129,37 @@ def test_rules_policy_respects_gate(clean_win):
 def test_eval_run_writes_run_dir(tmp_path):
     model = FakeModel(_script("ship") + _script("ship"))
     run_dir = run_abtest_eval(
-        "t", model, seeds=[0], workers=1, n_scenarios=2, run_dir=tmp_path / "r"
+        "t",
+        model,
+        seeds=[0],
+        workers=1,
+        n_scenarios=2,
+        scenario_seed=17,
+        prompt_style="unprescribed",
+        run_dir=tmp_path / "r",
     )
     rows = read_results(run_dir)
     assert {r["scenario_id"] for r in rows} == {"clean_win-00", "clean_null-00"}
     summary = json.loads((run_dir / "summary.json").read_text())
     assert summary["accuracy"] == 0.5 and summary["false_ship_rate"] == 1.0
     assert summary["rules_baseline_accuracy"] == 1.0 and summary["gate_refusals"] == 2
+    config = json.loads((run_dir / "config.json").read_text())
+    assert config["prompt_style"] == "unprescribed"
+    assert config["scenario_seed"] == 17
+    assert {row["prompt_style"] for row in rows} == {"unprescribed"}
     assert (run_dir / "events.jsonl").exists() and (run_dir / "config.json").exists()
     assert summarize(rows) == summary
     # resumable: nothing left to do, so the empty FakeModel is never called
-    run_abtest_eval("t", FakeModel([]), seeds=[0], workers=1, n_scenarios=2, run_dir=run_dir)
+    run_abtest_eval(
+        "t",
+        FakeModel([]),
+        seeds=[0],
+        workers=1,
+        n_scenarios=2,
+        scenario_seed=17,
+        prompt_style="unprescribed",
+        run_dir=run_dir,
+    )
     assert len(read_results(run_dir)) == 2
 
 
@@ -119,3 +169,43 @@ def test_rules_eval_and_abstention_metrics(tmp_path):
     assert s["accuracy"] == 1.0 and s["false_ship_rate"] == 0.0
     assert s["abstention"]["precision"] == 1.0 and s["abstention"]["recall"] == 1.0
     assert s["tokens_per_decision"] == 0
+
+
+def test_rules_baseline_cannot_claim_unprescribed_prompt_style(tmp_path):
+    with pytest.raises(ValueError, match="require an LLM model"):
+        run_abtest_eval(
+            "rules-unprescribed",
+            model="rules",
+            seeds=[0],
+            workers=1,
+            n_scenarios=1,
+            prompt_style="unprescribed",
+            run_dir=tmp_path / "rules",
+        )
+
+
+def test_eval_does_not_mix_prompt_styles_when_resuming_a_run(tmp_path):
+    run_dir = run_abtest_eval(
+        "guided-resume",
+        FakeModel(_script()),
+        seeds=[0],
+        workers=1,
+        n_scenarios=1,
+        prompt_style="guided",
+        run_dir=tmp_path / "guided-resume",
+    )
+    original_results = (run_dir / "results.jsonl").read_text()
+
+    with pytest.raises(ValueError, match="configuration differs from existing artifacts"):
+        run_abtest_eval(
+            "guided-resume",
+            FakeModel([]),
+            seeds=[0],
+            workers=1,
+            n_scenarios=1,
+            prompt_style="unprescribed",
+            run_dir=run_dir,
+        )
+
+    assert json.loads((run_dir / "config.json").read_text())["prompt_style"] == "guided"
+    assert (run_dir / "results.jsonl").read_text() == original_results

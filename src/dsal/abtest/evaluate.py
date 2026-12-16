@@ -8,11 +8,14 @@ baseline is scored on every scenario for comparison. model="rules" runs the base
 from __future__ import annotations
 
 import json
+import os
+import platform
 import threading
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -45,10 +48,15 @@ def run_abtest_eval(
     scenario_seed: int = 0,
     temperature: float = 0.0,
     max_steps: int = 16,
+    prompt_style: str = "guided",
     run_dir: Path | None = None,
     on_result: Callable[[dict[str, Any]], None] | None = None,
 ) -> Path:
     validate_run_name(name)
+    if prompt_style not in ("guided", "unprescribed"):
+        raise ValueError("prompt_style must be 'guided' or 'unprescribed'")
+    if model == "rules" and prompt_style != "guided":
+        raise ValueError("prompt_style comparisons require an LLM model")
     seeds = list(seeds) if seeds is not None else [0]
     is_rules = model == "rules"
     chat: ChatModel | None = None
@@ -68,7 +76,24 @@ def run_abtest_eval(
         "scenario_seed": scenario_seed,
         "temperature": temperature,
         "max_steps": max_steps,
+        "prompt_style": prompt_style,
+        "python_version": platform.python_version(),
+        "litellm_version": version("litellm"),
+        "model_revision": os.environ.get("DSAL_MODEL_REVISION"),
     }
+    has_prior_events = artifact_paths["events.jsonl"].exists() and artifact_paths[
+        "events.jsonl"
+    ].stat().st_size > 0
+    has_prior_results = artifact_paths["results.jsonl"].exists() and artifact_paths[
+        "results.jsonl"
+    ].stat().st_size > 0
+    if has_prior_events or has_prior_results:
+        try:
+            previous_config = json.loads(artifact_paths["config.json"].read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("existing run artifacts have no valid config; use a new run name") from exc
+        if previous_config != config:
+            raise ValueError("run configuration differs from existing artifacts; use a new run name")
     artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
     log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["scenario_id"], r["seed"]) for r in read_results(run_dir)}
@@ -91,7 +116,14 @@ def run_abtest_eval(
                 emit("final", step=len(rules.calls), arguments=rules.final)
             else:
                 try:
-                    res = run_agent(chat, sc, seed=seed, emit=emit, max_steps=max_steps)  # type: ignore[arg-type]
+                    res = run_agent(
+                        chat,
+                        sc,
+                        seed=seed,
+                        emit=emit,
+                        max_steps=max_steps,
+                        prompt_style=prompt_style,
+                    )  # type: ignore[arg-type]
                     latency = res.episode.latency_s if res.episode else 0.0
                 except Exception as e:
                     res = AgentRun(None, None, None, 0)
@@ -100,6 +132,7 @@ def run_abtest_eval(
             ep = res.episode
             row = {
                 "scenario_id": spec.id,
+                "prompt_style": prompt_style,
                 "family": sc.truth.family,
                 "trap": sc.truth.trap,
                 "seed": seed,

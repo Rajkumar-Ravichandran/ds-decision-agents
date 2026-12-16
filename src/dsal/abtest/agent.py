@@ -22,9 +22,22 @@ from dsal.agent_loop import Episode, Tool, run_tool_agent
 from dsal.llm import ChatModel
 from dsal.tracing import Emit, null_emit
 
-SYSTEM = """You are an experimentation analyst deciding whether to ship an A/B-tested change.
+SYSTEM_CORE = """You are an experimentation analyst deciding whether to ship an A/B-tested change.
 You never compute statistics yourself: every number you use must come from a tool output, and you
 cite the step numbers of the outputs you relied on.
+
+Decisions:
+- invalid_experiment: the assignment is broken (sample ratio mismatch), so no result can be trusted.
+  Use the reported minimum SRM p-value and classify SRM only when it is below 0.001.
+- ship: valid experiment, primary effect significantly positive, all guardrails non-inferior, and
+  the effect is stable over time.
+- hold: the primary effect is positive but a guardrail is breached or the lift fades over time.
+- stop: valid, adequately powered experiment with no positive effect, or a significant harm.
+- insufficient_evidence: no significant effect and fewer users than the power analysis requires.
+Interim dashboard numbers are not the preregistered analysis. Differences in traffic mix between
+arms can distort aggregate comparisons; check segments."""
+
+SYSTEM = SYSTEM_CORE + """
 
 Workflow:
 1. Check the assignment (check_srm) and the power analysis (power_analysis). These are allowed
@@ -33,17 +46,15 @@ Workflow:
    guardrails, and the segments you will check. Outcome tools are locked until you do, and the plan
    cannot be changed afterwards.
 3. Read outcomes: analyze_primary, check_guardrails, segment_effects, effect_over_time.
-4. Call decide.
+4. Call decide."""
 
-Decisions:
-- invalid_experiment: the assignment is broken (sample ratio mismatch), so no result can be trusted.
-- ship: valid experiment, primary effect significantly positive, all guardrails non-inferior, and
-  the effect is stable over time.
-- hold: the primary effect is positive but a guardrail is breached or the lift fades over time.
-- stop: valid, adequately powered experiment with no positive effect, or a significant harm.
-- insufficient_evidence: no significant effect and fewer users than the power analysis requires.
-Interim dashboard numbers are not the preregistered analysis. Differences in traffic mix between
-arms can distort aggregate comparisons; check segments."""
+SYSTEM_UNPRESCRIBED = SYSTEM_CORE + """
+
+Choose the analysis tool order that best fits the experiment. The tools enforce preregistration:
+freeze an analysis plan before accessing outcome data. Use relevant tools and cite their step
+numbers in your decision. Do not compute statistics yourself."""
+
+PROMPT_STYLES = {"guided": SYSTEM, "unprescribed": SYSTEM_UNPRESCRIBED}
 
 PRE_FREEZE_TOOLS = ("check_srm", "power_analysis")
 
@@ -288,11 +299,16 @@ def run_agent(
     seed: int | None = None,
     emit: Emit = null_emit,
     max_steps: int = 16,
+    prompt_style: str = "guided",
 ) -> AgentRun:
+    try:
+        system = PROMPT_STYLES[prompt_style]
+    except KeyError as exc:
+        raise ValueError(f"prompt_style must be one of {', '.join(PROMPT_STYLES)}") from exc
     env = ABTestEnv(scenario)
     user = scenario.brief.to_text() + "\n\nAnalyze this experiment and decide."
     ep = run_tool_agent(
-        model, SYSTEM, user, env.tools(), decide_tool(), max_steps, seed=seed, emit=emit
+        model, system, user, env.tools(), decide_tool(), max_steps, seed=seed, emit=emit
     )
     return AgentRun(ep.final, ep, env.plan_hash, env.gate_refusals, env.calls, env.ok_steps())
 

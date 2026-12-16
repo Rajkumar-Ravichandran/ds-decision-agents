@@ -1,0 +1,178 @@
+import json
+
+import pytest
+
+from dsal.abtest.ablation import compare_run_directories
+
+
+def _make_run(path, style, rows, **config_updates):
+    path.mkdir()
+    config = {
+        "kind": "abtest",
+        "model": "ollama_chat/qwen3.5:4b",
+        "seeds": [0],
+        "n_scenarios": 2,
+        "scenario_seed": 0,
+        "temperature": 0.0,
+        "max_steps": 16,
+        "workers": 1,
+        "python_version": "3.15.3",
+        "litellm_version": "test-version",
+        "model_revision": "test-digest",
+        "prompt_style": style,
+        **config_updates,
+    }
+    (path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    (path / "results.jsonl").write_text(
+        "".join(json.dumps({"prompt_style": style, **row}) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+
+def _rows(correct_ship=True, correct_stop=False):
+    return [
+        {
+            "scenario_id": "clean_win-00",
+            "seed": 0,
+            "truth": "ship",
+            "decision": "ship" if correct_ship else "stop",
+            "acceptable": ["ship"],
+            "family": "clean_win",
+            "rules_correct": True,
+            "correct": correct_ship,
+            "false_ship": False,
+            "plan_frozen": True,
+            "gate_refusals": 0,
+            "citation_validity": 1.0,
+            "n_steps": 8,
+            "latency_s": 5.0,
+            "prompt_tokens": 100,
+            "completion_tokens": 40,
+        },
+        {
+            "scenario_id": "clean_null-00",
+            "seed": 0,
+            "truth": "stop",
+            "decision": "stop" if correct_stop else "ship",
+            "acceptable": ["stop"],
+            "family": "clean_null",
+            "rules_correct": True,
+            "correct": correct_stop,
+            "false_ship": not correct_stop,
+            "plan_frozen": True,
+            "gate_refusals": 0,
+            "citation_validity": 1.0,
+            "n_steps": 8,
+            "latency_s": 6.0,
+            "prompt_tokens": 120,
+            "completion_tokens": 40,
+        },
+    ]
+
+
+def test_comparison_uses_paired_scenario_bootstrap_and_safety_rates(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    _make_run(guided, "guided", _rows(correct_stop=False))
+    _make_run(unprescribed, "unprescribed", _rows(correct_stop=True))
+
+    report = compare_run_directories(guided, unprescribed)
+
+    assert report["scenario_count"] == 2
+    assert report["paired_decision_count"] == 2
+    assert report["primary_accuracy"]["guided"] == 0.5
+    assert report["primary_accuracy"]["unprescribed"] == 1.0
+    assert report["primary_accuracy"]["difference_unprescribed_minus_guided"]["diff"] == 0.5
+    assert set(report["primary_accuracy"]["difference_unprescribed_minus_guided"]) == {
+        "diff",
+        "lo",
+        "hi",
+    }
+    assert report["false_ship_rate_nonship_cases"]["guided"] == 1.0
+    assert report["false_ship_rate_nonship_cases"]["unprescribed"] == 0.0
+    assert "does not test shell access" in report["limits"][1]
+
+
+@pytest.mark.parametrize(
+    ("guided_style", "unprescribed_style", "message"),
+    [
+        ("unprescribed", "unprescribed", "guided run must use"),
+        ("guided", "guided", "comparison run must use"),
+    ],
+)
+def test_comparison_rejects_wrong_run_styles(
+    tmp_path, guided_style, unprescribed_style, message
+):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    _make_run(guided, guided_style, _rows())
+    _make_run(unprescribed, unprescribed_style, _rows())
+
+    with pytest.raises(ValueError, match=message):
+        compare_run_directories(guided, unprescribed)
+
+
+def test_comparison_rejects_mismatched_models(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    _make_run(guided, "guided", _rows())
+    _make_run(unprescribed, "unprescribed", _rows(), model="different-model")
+
+    with pytest.raises(ValueError, match="configurations differ for model"):
+        compare_run_directories(guided, unprescribed)
+
+
+def test_comparison_rejects_rules_baseline_as_prompt_experiment(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    _make_run(guided, "guided", _rows(), model="rules")
+    _make_run(unprescribed, "unprescribed", _rows(), model="rules")
+
+    with pytest.raises(ValueError, match="requires an LLM model"):
+        compare_run_directories(guided, unprescribed)
+
+
+def test_comparison_rejects_incomplete_paired_results(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    _make_run(guided, "guided", _rows())
+    _make_run(unprescribed, "unprescribed", _rows()[:1])
+
+    with pytest.raises(ValueError, match="not paired"):
+        compare_run_directories(guided, unprescribed)
+
+
+@pytest.mark.parametrize(
+    ("config_updates", "message"),
+    [
+        ({"seeds": []}, "seeds must be a non-empty list"),
+        ({"seeds": [0, 0]}, "seeds must be a non-empty list"),
+        ({"workers": 0}, "workers must be a positive integer"),
+        ({"max_steps": -1}, "max_steps must be a positive integer"),
+        ({"n_scenarios": 0}, "n_scenarios must be a positive integer"),
+    ],
+)
+def test_comparison_rejects_invalid_run_configuration(tmp_path, config_updates, message):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    _make_run(guided, "guided", _rows(), **config_updates)
+    _make_run(unprescribed, "unprescribed", _rows(), **config_updates)
+
+    with pytest.raises(ValueError, match=message):
+        compare_run_directories(guided, unprescribed)
+
+
+def test_comparison_rejects_scenario_ids_outside_configured_design(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    invalid_rows = _rows()
+    invalid_rows[0]["scenario_id"] = "unknown-00"
+    _make_run(guided, "guided", invalid_rows)
+    _make_run(unprescribed, "unprescribed", invalid_rows)
+
+    with pytest.raises(ValueError, match="scenario IDs do not match"):
+        compare_run_directories(guided, unprescribed)
+
+
+def test_comparison_rejects_internally_inconsistent_scoring(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    inconsistent = _rows()
+    inconsistent[0]["decision"] = "stop"
+    _make_run(guided, "guided", inconsistent)
+    _make_run(unprescribed, "unprescribed", _rows())
+
+    with pytest.raises(ValueError, match="scored result fields are inconsistent"):
+        compare_run_directories(guided, unprescribed)

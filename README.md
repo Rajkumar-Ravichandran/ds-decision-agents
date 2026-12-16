@@ -69,6 +69,13 @@ development checks are excluded from the 45-case comparison. A separately predec
 separate from the original seed-0 result. The [seed-1 aggregate](docs/qwen35-4b-model-seed-1-comparison.json)
 shows a smaller accuracy difference, with a bootstrap interval that includes zero.
 
+### Event-description injection check
+
+RCA event tools return bounded categories, dates, expected metrics, and directions. They omit
+free-text event descriptions from the model context. A paired local Qwen 3.5 4B smoke test checked
+one expected-seasonality case with and without an instruction-like description. Both outputs matched
+the simulator truth and kept the same decision fields. See the [protocol and limits](docs/rca-event-injection-smoke.md).
+
 ### Causal hard tier
 
 Because the 9B model scored 40/40 on the standard causal tier, there is a second tier of 8 families (40 scenarios) where

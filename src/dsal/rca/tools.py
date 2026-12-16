@@ -300,8 +300,18 @@ def drilldown(sc: Scenario, metric: str, dimension: str, value: str, by: str) ->
 def known_events(sc: Scenario, start: str | None = None, end: str | None = None) -> dict[str, Any]:
     lo = pd.Timestamp(start) if start else pd.Timestamp.min
     hi = pd.Timestamp(end) if end else pd.Timestamp.max
+    categories = {"internal_change", "planned_promotion", "promotion", "public_holiday"}
+    metrics = {"sessions", "orders", "revenue", "conversion_rate", "aov"}
     events = [
-        {"name": e.name, "start": e.start, "end": e.end, "description": e.description}
+        {
+            "category": e.category if e.category in categories else "unknown",
+            "start": e.start,
+            "end": e.end,
+            "expected_metrics": [m for m in e.expected_metrics if m in metrics],
+            "expected_direction": e.expected_direction
+            if e.expected_direction in {"up", "down"}
+            else "unknown",
+        }
         for e in sc.events
         if pd.Timestamp(e.start) <= hi and pd.Timestamp(e.end) >= lo
     ]

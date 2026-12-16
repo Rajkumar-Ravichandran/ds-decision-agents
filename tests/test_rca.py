@@ -99,11 +99,16 @@ def test_completeness_flags_only_missing_loads(by_family):
 
 def test_known_events_window(by_family):
     sc = by_family["expected_seasonality"][0]
-    names = [e["name"] for e in T.known_events(sc, *sc.current)["events"]]
-    assert names and names[0] in ("Seasonal sale", "Public holiday week")
+    events = T.known_events(sc, *sc.current)["events"]
+    assert events and events[0]["category"] in ("promotion", "public_holiday")
+    assert events[0]["expected_metrics"] == ["sessions", "orders", "revenue"]
+    assert events[0]["expected_direction"] in ("up", "down")
     other = by_family["single_slice_drop"][0]
     assert T.known_events(other, *other.current)["events"] == []
-    assert len(T.known_events(other)["events"]) == 2
+    assert [event["category"] for event in T.known_events(other)["events"]] == [
+        "internal_change",
+        "planned_promotion",
+    ]
 
 
 def test_tools_reject_bad_arguments(by_family):

@@ -84,6 +84,26 @@ uv run python experiments/compare_abtest_prompt_runs.py \
   --out /tmp/abtest-qwen35-4b-prompt-ablation.json
 ```
 
+## Exploratory result, December 2026
+
+The matched Qwen3.5 4B run used Ollama revision `7f3251fa6878`, Python 3.15.3, LiteLLM
+1.113.5, scenario seed 1, one model seed, and 45 paired scenarios. The strict comparison
+completed with 45 valid rows in each condition and no crashes. Unprescribed accuracy was 91.1%
+versus 84.4% for guided. The unprescribed-minus-guided difference was 6.7 percentage points,
+with a 95% paired scenario-bootstrap interval from -2.2 to 15.6 points. The interval includes
+zero, so this run does not show a reliable accuracy improvement.
+
+The unprescribed condition had one false ship among 40 non-ship cases. The guided condition had
+none. Plan-freeze rates were 91.1% unprescribed and 95.6% guided. Both conditions had 100%
+citation validity and no gate refusals. Mean steps were 7.0 unprescribed and 9.8 guided. Mean
+latency was 53.2 seconds unprescribed and 68.0 seconds guided. Token counts were higher for the
+unprescribed condition, at 16,428 versus 15,332 per decision.
+
+These are exploratory results from one model seed and one simulated scenario set. They do not
+support a general claim that either prompt is better. The raw traces are excluded from version
+control. A machine-readable aggregate is stored in
+[`qwen35-4b-prompt-ablation-v3.json`](qwen35-4b-prompt-ablation-v3.json).
+
 ## Limits and next steps
 
 This is a single-model, single-domain pilot with 45 scenarios. It can show a model-specific result

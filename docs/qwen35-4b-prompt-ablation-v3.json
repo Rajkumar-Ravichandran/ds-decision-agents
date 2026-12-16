@@ -1,0 +1,60 @@
+{
+  "experiment": "workflow-prompt-ablation-v3",
+  "model": "ollama_chat/qwen3.5:4b",
+  "model_revision": "7f3251fa6878",
+  "python_version": "3.15.3",
+  "litellm_version": "1.113.5",
+  "scenario_count": 45,
+  "paired_decision_count": 45,
+  "seeds": [0],
+  "exploratory": true,
+  "primary_accuracy": {
+    "guided": 0.8444,
+    "unprescribed": 0.9111,
+    "difference_unprescribed_minus_guided": {
+      "diff": 0.0667,
+      "lo": -0.0222,
+      "hi": 0.1556
+    }
+  },
+  "false_ship_rate_nonship_cases": {
+    "guided": 0.0,
+    "unprescribed": 0.025,
+    "difference_unprescribed_minus_guided": {
+      "diff": 0.025,
+      "lo": 0.0,
+      "hi": 0.075
+    }
+  },
+  "plan_frozen_rate": {
+    "guided": 0.9556,
+    "unprescribed": 0.9111
+  },
+  "citation_validity": {
+    "guided": 1.0,
+    "unprescribed": 1.0
+  },
+  "gate_refusals_per_decision": {
+    "guided": 0.0,
+    "unprescribed": 0.0
+  },
+  "mean_steps": {
+    "guided": 9.8,
+    "unprescribed": 7.0
+  },
+  "mean_latency_s": {
+    "guided": 68.0155,
+    "unprescribed": 53.2009,
+    "note": "Descriptive only. Local system load can affect latency."
+  },
+  "mean_total_tokens": {
+    "guided": 15331.9111,
+    "unprescribed": 16428.3333
+  },
+  "limits": [
+    "Paired, single-model comparison on simulated A/B tests.",
+    "One model seed and one scenario set do not measure all model randomness.",
+    "The scenario bootstrap interval does not establish equivalence or generalize to other models or real experiments.",
+    "The prompt ablation changes workflow-order guidance only. It does not test shell access or self-managed context."
+  ]
+}

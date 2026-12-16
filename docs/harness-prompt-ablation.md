@@ -64,6 +64,7 @@ It does not need a model API key. Do not commit raw run traces. Review the aggre
 before sharing it.
 
 ```sh
+export LITELLM_LOCAL_MODEL_COST_MAP=true
 DSAL_MODEL_REVISION=7f3251fa6878 DSAL_MODEL=ollama_chat/qwen3.5:4b uv run decide abtest \
   --name abtest-qwen35-4b-guided-v1 --model ollama_chat/qwen3.5:4b \
   --seeds 0 --scenario-seed 1 --workers 1 --n 45 --prompt-style guided

@@ -86,6 +86,9 @@ class KnownEvent:
     start: str
     end: str
     description: str
+    category: str = "unknown"
+    expected_metrics: tuple[str, ...] = ()
+    expected_direction: str = "unknown"
 
 
 @dataclass
@@ -161,12 +164,14 @@ def _plant(rng: np.random.Generator, family: str, index: int, seed: int) -> Scen
             _iso(past),
             _iso(past + pd.Timedelta(days=2)),
             "Internal change with no expected customer impact.",
+            category="internal_change",
         ),
         KnownEvent(
             str(rng.choice(_FUTURE_EVENTS)),
             _iso(cur_end + pd.Timedelta(weeks=int(rng.integers(2, 5)))),
             _iso(cur_end + pd.Timedelta(weeks=5)),
             "Planned promotion.",
+            category="planned_promotion",
         ),
     ]
     causes: list[RootCause] = []
@@ -219,6 +224,9 @@ def _plant(rng: np.random.Generator, family: str, index: int, seed: int) -> Scen
                 "Site-wide promotion; traffic expected well above normal."
                 if up
                 else "National holiday; traffic expected well below normal.",
+                category="promotion" if up else "public_holiday",
+                expected_metrics=("sessions", "orders", "revenue"),
+                expected_direction="up" if up else "down",
             )
         )
         truth.is_expected = True

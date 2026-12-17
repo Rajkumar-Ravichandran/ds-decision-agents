@@ -199,6 +199,18 @@ def non_inferiority(
     non-inferior when the one-sided (1 - alpha) upper bound on degradation is below the margin.
     """
     c, t = np.asarray(control, float), np.asarray(treatment, float)
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1")
+    if not math.isfinite(margin) or margin < 0:
+        raise ValueError("margin must be finite and non-negative")
+    if c.ndim != 1 or t.ndim != 1:
+        raise ValueError("control and treatment samples must be one-dimensional")
+    if len(c) < 2 or len(t) < 2:
+        raise ValueError("each arm must contain at least two observations")
+    if not np.isfinite(c).all() or not np.isfinite(t).all():
+        raise ValueError("control and treatment samples must contain only finite values")
+    if binary and (not np.isin(c, [0, 1]).all() or not np.isin(t, [0, 1]).all()):
+        raise ValueError("binary samples must contain only zero or one")
     if binary:
         pc, pt = c.mean(), t.mean()
         se = math.sqrt(pc * (1 - pc) / len(c) + pt * (1 - pt) / len(t))
@@ -229,6 +241,10 @@ def guardrail_check(
     alpha: float = 0.05,
 ) -> dict[str, Any]:
     """Non-inferiority with the margin given as a tolerance (relative to control, or absolute)."""
+    if tolerance_type not in ("relative", "absolute"):
+        raise ValueError("tolerance_type must be 'relative' or 'absolute'")
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("tolerance must be finite and non-negative")
     base = float(np.mean(control))
     margin = tolerance * abs(base) if tolerance_type == "relative" else tolerance
     out = non_inferiority(control, treatment, margin, alpha, binary, higher_is_worse)

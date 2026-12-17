@@ -124,6 +124,31 @@ def test_non_inferiority_and_guardrail_margin():
     assert b["degradation"] == pytest.approx(0.04) and not b["non_inferior"]
 
 
+@pytest.mark.parametrize(
+    ("control", "treatment", "kwargs", "message"),
+    [
+        ([1.0], [1.0, 2.0], {}, "at least two observations"),
+        ([1.0, np.nan], [1.0, 2.0], {}, "finite values"),
+        ([1.0, 2.0], [1.0, 2.0], {"alpha": 1.0}, "alpha"),
+        ([0.0, 1.0], [0.0, 2.0], {"binary": True}, "zero or one"),
+        ([1.0, 2.0], [1.0, 2.0], {"margin": -0.1}, "margin"),
+    ],
+)
+def test_non_inferiority_rejects_invalid_inputs(control, treatment, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        st.non_inferiority(control, treatment, **{"margin": 0.1, **kwargs})
+
+
+@pytest.mark.parametrize(
+    ("tolerance", "tolerance_type", "message"),
+    [(-0.1, "relative", "tolerance"), (float("nan"), "absolute", "tolerance"), (0.1, "ratio", "tolerance_type")],
+)
+def test_guardrail_rejects_invalid_tolerance(tolerance, tolerance_type, message):
+    sample = np.array([1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match=message):
+        st.guardrail_check(sample, sample, tolerance, tolerance_type=tolerance_type)
+
+
 def test_segment_effects_detects_reversal_and_stratifies():
     rows = []
     for seg, base, n_c, n_t in [("hi", 50.0, 100, 300), ("lo", 20.0, 300, 100)]:

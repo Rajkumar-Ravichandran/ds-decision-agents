@@ -22,6 +22,7 @@ from dsal.causal.agent import BASELINES, CausalResult, Conclusion, run_baseline,
 from dsal.causal.simulator import ADJUSTMENT_STRATEGIES, Scenario, Truth, generate_scenarios
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
+from dsal.provenance import source_fingerprint
 from dsal.run_paths import (
     RUN_FILES,
     run_directory,
@@ -262,6 +263,7 @@ def run_causal_eval(
         tier,
         temperature,
     )
+    config = {**cfg.to_dict(), "source_fingerprint": source_fingerprint()}
     run_dir = run_directory(runs_dir or RUNS_DIR, name)
     run_dir.mkdir(parents=True, exist_ok=True)
     artifact_paths = {filename: run_file(run_dir, filename) for filename in RUN_FILES}
@@ -269,9 +271,9 @@ def run_causal_eval(
         artifact_paths["config.json"],
         artifact_paths["events.jsonl"],
         artifact_paths["results.jsonl"],
-        cfg.to_dict(),
+        config,
     )
-    artifact_paths["config.json"].write_text(json.dumps(cfg.to_dict(), indent=2))
+    artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
     log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["item_id"], r["seed"]) for r in read_results(run_dir)}
     write_lock = threading.Lock()

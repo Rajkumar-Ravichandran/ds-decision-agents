@@ -53,6 +53,98 @@ def test_ipw_recovers_effect_and_improves_balance(cross):
     assert E.ipw(cross, "t", "y", []).estimate == pytest.approx(
         E.naive_difference(cross, "t", "y").estimate
     )
+    assert e.diagnostics["max_weight"] >= 1.0
+    assert e.diagnostics["weight_cv"] >= 0.0
+    simple = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 2.0, 1.0, 3.0]})
+    diagnostics = E.overlap(simple, "t", [])
+    assert diagnostics["max_weight"] == pytest.approx(2.0)
+    assert diagnostics["weight_cv"] == pytest.approx(0.0)
+
+
+def test_weighted_balance_uses_weighted_within_group_variance():
+    df = pd.DataFrame({"t": [0, 0, 0, 1, 1, 1], "x": [0, 1, 10, 1, 2, 3]})
+    weights = np.array([1.0, 1.0, 0.1, 1.0, 1.0, 1.0])
+    result = E.balance(df, "t", ["x"], weights)
+    x0, w0 = df.x.to_numpy()[:3], weights[:3]
+    x1, w1 = df.x.to_numpy()[3:], weights[3:]
+    mean0 = np.average(x0, weights=w0)
+    mean1 = np.average(x1, weights=w1)
+    var0 = np.average((x0 - mean0) ** 2, weights=w0) / (1 - np.sum(w0**2) / np.sum(w0) ** 2)
+    var1 = np.average((x1 - mean1) ** 2, weights=w1) / (1 - np.sum(w1**2) / np.sum(w1) ** 2)
+    expected = (mean1 - mean0) / np.sqrt((var0 + var1) / 2)
+    assert result["x"] == pytest.approx(expected)
+    assert result["x"] == pytest.approx(E.balance(df, "t", ["x"], weights * 10)["x"])
+
+
+@pytest.mark.parametrize(
+    "clip", [0, -0.1, 0.5, 1, float("inf"), float("nan"), np.nextafter(0.0, 1.0)]
+)
+def test_ipw_rejects_invalid_clip(cross, clip):
+    with pytest.raises(ValueError, match="clip must be"):
+        E.ipw(cross, "t", "y", ["x"], clip=clip)
+
+
+@pytest.mark.parametrize(
+    "clip", [0, -0.1, 0.5, 1, float("inf"), float("nan"), np.nextafter(0.0, 1.0)]
+)
+def test_overlap_rejects_invalid_or_unrepresentable_clip(cross, clip):
+    with pytest.raises(ValueError, match="clip must be"):
+        E.overlap(cross, "t", ["x"], clip=clip)
+
+
+def test_overlap_accepts_representable_clip_near_one_half(cross):
+    clip = np.nextafter(0.5, 0.0)
+    result = E.overlap(cross, "t", ["x"], clip=clip)
+    assert np.isfinite(result["max_weight"])
+    assert np.isfinite(result["weight_cv"])
+
+
+def test_balance_rejects_malformed_weights():
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 1.0, 2.0, 3.0]})
+    for weights in (
+        np.ones(3),
+        np.array([1.0, np.nan, 1.0, 1.0]),
+        np.array([-1.0, 1.0, 1.0, 1.0]),
+        np.array([[1.0, 1.0], [1.0, 1.0]]),
+    ):
+        with pytest.raises(ValueError, match="weights must be"):
+            E.balance(df, "t", ["x"], weights)
+
+
+def test_balance_rejects_missing_covariate_values_before_weight_alignment():
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, np.nan, 2.0, 3.0]})
+    with pytest.raises(ValueError, match="Missing values are not supported"):
+        E.balance(df, "t", ["x"], np.array([1.0, 0.5, 1.0, 0.5]))
+
+
+def test_balance_rejects_zero_total_weight_in_either_treatment_group():
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 1.0, 2.0, 3.0]})
+    for weights in (np.array([0.0, 0.0, 1.0, 1.0]), np.array([1.0, 1.0, 0.0, 0.0])):
+        with pytest.raises(ValueError, match="positive finite mass in each treatment group"):
+            E.balance(df, "t", ["x"], weights)
+
+
+def test_balance_returns_none_when_weighted_variance_is_zero():
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 1.0, 2.0, 3.0]})
+    assert E.balance(df, "t", ["x"], np.array([1.0, 0.0, 1.0, 0.0]))["x"] is None
+
+
+def test_balance_returns_none_when_weights_leave_one_effective_observation():
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 2.0, 1.0, 3.0]})
+    assert E.balance(df, "t", ["x"], np.array([1.0, 0.0, 1.0, 0.0]))["x"] is None
+
+
+def test_balance_rejects_weight_ratios_that_underflow_within_a_group():
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 2.0, 1.0, 3.0]})
+    weights = np.array([1e308, 1e-320, 1.0, 1.0])
+    with pytest.raises(ValueError, match="weight range exceeds floating-point precision"):
+        E.balance(df, "t", ["x"], weights)
+
+
+def test_balance_rescales_large_finite_weights_without_changing_smd():
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 2.0, 1.0, 3.0]})
+    weights = np.full(4, 1e308)
+    assert E.balance(df, "t", ["x"], weights)["x"] == pytest.approx(E.balance(df, "t", ["x"])["x"])
 
 
 def test_did_matches_two_way_fe_with_clustered_se(panel):

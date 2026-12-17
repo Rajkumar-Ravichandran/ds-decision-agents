@@ -44,8 +44,9 @@ TIERS = {
     "all": FAMILIES + HARD_FAMILIES,
 }
 STRATEGIES = ("difference_in_means", "regression_adjustment", "ipw", "did", "iv", "abstain")
-HARD_STRATEGIES = (*STRATEGIES[:-1], "staggered_did", "abstain")
+HARD_STRATEGIES = (*STRATEGIES[:-1], "aipw", "staggered_did", "abstain")
 ADJUSTMENT_STRATEGIES = ("regression_adjustment", "ipw")
+HARD_ADJUSTMENT_STRATEGIES = (*ADJUSTMENT_STRATEGIES, "aipw")
 ESTIMANDS = ("ATE", "ATT", "ATE_subgroup", "ATT_subgroup")
 EFFECTS = (0.0, 3.0, 5.0, 8.0, 10.0)
 MAX_REDRAWS = 25

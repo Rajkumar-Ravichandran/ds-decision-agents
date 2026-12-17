@@ -19,7 +19,12 @@ from typing import Any
 import numpy as np
 
 from dsal.causal.agent import BASELINES, CausalResult, Conclusion, run_baseline, run_causal_agent
-from dsal.causal.simulator import ADJUSTMENT_STRATEGIES, Scenario, Truth, generate_scenarios
+from dsal.causal.simulator import (
+    HARD_ADJUSTMENT_STRATEGIES,
+    Scenario,
+    Truth,
+    generate_scenarios,
+)
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
 from dsal.provenance import source_fingerprint
@@ -101,7 +106,10 @@ def score_conclusion(
         return CausalScore(failure, False, False, False, should)
     abstained = c.strategy == "abstain"
     match = None if abstained else _grounding(c, results)
-    covariate_strategies = (*ADJUSTMENT_STRATEGIES, *(("iv",) if truth.valid_instruments else ()))
+    covariate_strategies = (
+        *HARD_ADJUSTMENT_STRATEGIES,
+        *(("iv",) if truth.valid_instruments else ()),
+    )
     adjustment = c.adjustment_set
     if match is not None and c.strategy in covariate_strategies:
         adjustment = match["covariates"]

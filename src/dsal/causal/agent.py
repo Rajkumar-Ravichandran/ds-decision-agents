@@ -40,6 +40,7 @@ STRATEGY_ALIASES = {
     "backdoor": "regression_adjustment",
     "backdoor_adjustment": "regression_adjustment",
     "inverse_propensity_weighting": "ipw",
+    "augmented_inverse_propensity_weighting": "aipw",
     "difference_in_differences": "did",
     "diff_in_diff": "did",
     "2sls": "iv",
@@ -104,6 +105,12 @@ covariates you pass) and affect the outcome only through the treatment.
 - overlap_by_group shows the treated share and propensity range within each value of a segment \
 column. Where a segment has almost no treated or almost no untreated units, its effect is not \
 identified from these data.
+- aipw: cross-fitted augmented inverse-propensity weighting for an ATE. It uses a logistic \
+propensity model and separate linear outcome models for each treatment arm. Under \
+unconfoundedness and adequate overlap, it is consistent if the propensity model is correct or both \
+outcome models are correct. Clipping can invalidate the correct-propensity condition if it \
+truncates true values. It does not make those assumptions true; inspect its overlap and clipping \
+diagnostics.
 - In conclude, set estimand to ATE, ATT, ATE_subgroup or ATT_subgroup; omit it when abstaining."""
 )
 
@@ -370,6 +377,15 @@ class CausalTools:
         )
         return self._estimate("ipw", est.ipw(df, self.t, self.y, covs), covs, sample, dropped)
 
+    def aipw(
+        self, covariates: Any = None, subgroup_column: Any = None, subgroup_value: Any = None
+    ) -> str:
+        df, sample, covs, dropped = self._subset_covariates(
+            covariates, subgroup_column, subgroup_value
+        )
+        estimate = est.cross_fitted_aipw(df, self.t, self.y, covs)
+        return self._estimate("aipw", estimate, covs, sample, dropped)
+
     def balance_check(
         self, covariates: Any = None, subgroup_column: Any = None, subgroup_value: Any = None
     ) -> str:
@@ -556,6 +572,14 @@ class CausalTools:
                     "required": ["by"],
                 },
                 self.overlap_by_group,
+            ),
+            Tool(
+                "aipw",
+                "Cross-fitted augmented inverse-propensity weighting for an ATE with a logistic "
+                "propensity model, separate linear outcome models by treatment arm, overlap "
+                "diagnostics, and an influence-function standard error.",
+                covs,
+                self.aipw,
             ),
         ]
 

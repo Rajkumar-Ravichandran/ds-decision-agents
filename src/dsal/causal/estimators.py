@@ -164,7 +164,12 @@ def balance(
         scale = np.sqrt((x[t == 1].var(ddof=1) + x[t == 0].var(ddof=1)) / 2)
         m1, _ = _weighted_mean_var(x[t == 1], w[t == 1])
         m0, _ = _weighted_mean_var(x[t == 0], w[t == 0])
-        out[c] = float((m1 - m0) / scale) if scale > 0 else 0.0
+        difference = m1 - m0
+        out[c] = (
+            float(difference / scale)
+            if scale > 0
+            else (float(np.copysign(np.inf, difference)) if difference else 0.0)
+        )
     return out
 
 
@@ -247,6 +252,7 @@ def _panel_design(
 
 def _adoption(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[np.ndarray, Any]:
     d = _binary(df, treatment)
+    _validate_adoption_panel(df, unit, time, d)
     group = df.assign(_d=d).groupby(unit)["_d"].transform("max").to_numpy()
     first = df.loc[d == 1].groupby(unit)[time].min()
     if first.nunique() > 1:
@@ -257,9 +263,26 @@ def _adoption(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[n
 def _cohorts(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[np.ndarray, list]:
     """Ever-treated indicator per row and the sorted distinct first-treated periods."""
     d = _binary(df, treatment)
+    _validate_adoption_panel(df, unit, time, d)
     group = df.assign(_d=d).groupby(unit)["_d"].transform("max").to_numpy()
     first = df.loc[d == 1].groupby(unit)[time].min()
     return group, sorted(_py(p) for p in first.unique())
+
+
+def _validate_adoption_panel(df: pd.DataFrame, unit: str, time: str, treatment: np.ndarray) -> None:
+    """Require unique unit-period rows and treatment that stays on after adoption."""
+    missing = [c for c in (unit, time) if c not in df.columns]
+    if missing:
+        raise KeyError(f"Unknown columns: {missing}")
+    panel = df[[unit, time]].copy()
+    panel["_treatment"] = treatment
+    if panel[[unit, time]].isna().any().any():
+        raise ValueError("Unit and time values must not be missing")
+    if panel.duplicated([unit, time]).any():
+        raise ValueError("Each unit must appear once per period")
+    ordered = panel.sort_values([unit, time])
+    if (ordered.groupby(unit, sort=False)["_treatment"].diff().dropna() < 0).any():
+        raise ValueError("Treatment must stay on once a unit adopts")
 
 
 def did(

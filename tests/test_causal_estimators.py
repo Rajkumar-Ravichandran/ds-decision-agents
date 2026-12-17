@@ -88,6 +88,29 @@ def test_event_study_rejects_staggered_adoption(panel):
         E.event_study(stag, "u", "p", "d", "y")
 
 
+@pytest.mark.parametrize(
+    "estimate",
+    [
+        lambda df: E.did(df, "u", "p", "d", "y"),
+        lambda df: E.did(df, "u", "p", "d", "y", allow_staggered=True),
+        lambda df: E.event_study(df, "u", "p", "d", "y"),
+    ],
+)
+def test_adoption_estimators_reject_treatment_that_switches_off(panel, estimate):
+    switches_off = panel.copy()
+    switches_off.loc[(switches_off.u == 0) & (switches_off.p == 4), "d"] = 0
+
+    with pytest.raises(ValueError, match="stay on once a unit adopts"):
+        estimate(switches_off)
+
+
+def test_adoption_estimators_reject_duplicate_unit_period_rows(panel):
+    duplicate = pd.concat([panel, panel.iloc[[0]]], ignore_index=True)
+
+    with pytest.raises(ValueError, match="once per period"):
+        E.did(duplicate, "u", "p", "d", "y")
+
+
 def test_two_sls_matches_wald_estimator_and_sandbox():
     rng = np.random.default_rng(2)
     n = 5000
@@ -144,6 +167,14 @@ def test_balance_rejects_singleton_group_when_covariates_are_present():
     df = pd.DataFrame({"t": [0, 0, 1], "x": [1.0, 3.0, 5.0]})
     with pytest.raises(ValueError, match="two observations per treatment group"):
         E.balance(df, "t", ["x"])
+
+
+def test_balance_does_not_report_perfect_balance_when_group_means_differ_and_scale_is_zero():
+    separated = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 0.0, 1.0, 1.0]})
+    identical = pd.DataFrame({"t": [0, 0, 1, 1], "x": [2.0, 2.0, 2.0, 2.0]})
+
+    assert E.balance(separated, "t", ["x"])["x"] == float("inf")
+    assert E.balance(identical, "t", ["x"])["x"] == 0.0
 
 
 @pytest.mark.parametrize("infinite", [float("inf"), float("-inf")])

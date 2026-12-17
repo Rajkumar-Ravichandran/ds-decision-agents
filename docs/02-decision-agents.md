@@ -92,7 +92,10 @@ The single top-contributor rule can only ever name one cause. `src/dsal/rca/base
 flags slices that **stand out within their own dimension**: a slice that caused the change moved
 far more than its siblings, while spillover from a cause in another dimension moves all values of a
 dimension about equally. A candidate must exceed its siblings' median change by at least 10 points
-and by at least half as much as the strongest candidate. Rate metrics keep the old rule.
+and by at least half as much as the strongest candidate. Before the rules name a slice, its
+slice-level significance result must also pass Holm family-wise correction across every value in
+every scanned dimension. This limits false slice claims from repeated testing. Rate metrics keep the
+old rule.
 
 Thresholds were chosen after inspecting scenario sets 0 and 1; scenario sets 5-9 (200 scenarios)
 were never looked at before this check:

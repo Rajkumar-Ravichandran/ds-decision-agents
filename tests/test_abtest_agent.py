@@ -171,6 +171,22 @@ def test_rules_eval_and_abstention_metrics(tmp_path):
     assert s["tokens_per_decision"] == 0
 
 
+def test_rules_baseline_accuracy_uses_each_seeded_run(tmp_path):
+    run_dir = run_abtest_eval(
+        "baseline-rate", "rules", seeds=[0], workers=1, n_scenarios=2, run_dir=tmp_path / "run"
+    )
+    rows = read_results(run_dir)
+    rows[0]["rules_correct"] = True
+    rows[1]["rules_correct"] = False
+    rows[1]["family"] = rows[0]["family"]
+    rows.append({**rows[0], "seed": 1, "rules_correct": False})
+
+    summary = summarize(rows)
+
+    assert summary["rules_baseline_accuracy"] == pytest.approx(1 / 3, abs=0.0001)
+    assert summary["rules_baseline_by_trap"][rows[0]["family"]] == pytest.approx(1 / 3, abs=0.0001)
+
+
 def test_rules_baseline_cannot_claim_unprescribed_prompt_style(tmp_path):
     with pytest.raises(ValueError, match="require an LLM model"):
         run_abtest_eval(

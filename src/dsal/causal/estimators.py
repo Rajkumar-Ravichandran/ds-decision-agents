@@ -75,6 +75,17 @@ def _numeric(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     return out
 
 
+def _validate_covariates(covariates: list[str], forbidden: set[str]) -> None:
+    """Reject malformed covariate lists and variables that would leak model inputs."""
+    if any(not isinstance(column, str) or not column.strip() for column in covariates):
+        raise ValueError("Covariate names must be non-empty strings")
+    if len(covariates) != len(set(covariates)):
+        raise ValueError("Covariates must not contain duplicates")
+    overlap = sorted(set(covariates) & forbidden)
+    if overlap:
+        raise ValueError(f"Covariates must not include model variables: {overlap}")
+
+
 def _binary(df: pd.DataFrame, col: str) -> np.ndarray:
     t = _numeric(df, [col])[col].to_numpy()
     if t.size == 0:
@@ -117,6 +128,7 @@ def regression_adjustment(
     df: pd.DataFrame, treatment: str, outcome: str, covariates: list[str]
 ) -> Estimate:
     """OLS of outcome on treatment and covariates with HC1 robust standard errors."""
+    _validate_covariates(covariates, {treatment, outcome})
     _binary(df, treatment)
     X = sm.add_constant(_numeric(df, [treatment, *covariates]), has_constant="add")
     y = _numeric(df, [outcome])[outcome]
@@ -135,6 +147,7 @@ def regression_adjustment(
 
 
 def propensity_scores(df: pd.DataFrame, treatment: str, covariates: list[str]) -> np.ndarray:
+    _validate_covariates(covariates, {treatment})
     t = _binary(df, treatment)
     if not covariates:
         return np.full(len(t), t.mean())
@@ -176,6 +189,7 @@ def balance(
     df: pd.DataFrame, treatment: str, covariates: list[str], weights: np.ndarray | None = None
 ) -> dict[str, float | None]:
     """Weighted-mean difference scaled by pooled weighted sample SD; undefined values are None."""
+    _validate_covariates(covariates, {treatment})
     t = _binary(df, treatment)
     w = np.ones(len(t)) if weights is None else np.asarray(weights, dtype=float)
     if w.shape != t.shape or not np.isfinite(w).all() or (w < 0).any() or not (w > 0).any():
@@ -387,6 +401,7 @@ def first_stage(
     df: pd.DataFrame, treatment: str, instrument: str, covariates: list[str]
 ) -> dict[str, Any]:
     """Treatment on instrument and covariates; F is the HC1-robust Wald F for the instrument."""
+    _validate_covariates(covariates, {treatment, instrument})
     X = sm.add_constant(_numeric(df, [instrument, *covariates]), has_constant="add")
     t = _numeric(df, [treatment])[treatment]
     res = sm.OLS(t, X).fit(cov_type="HC1")
@@ -407,6 +422,7 @@ def two_sls(
     df: pd.DataFrame, treatment: str, outcome: str, instrument: str, covariates: list[str]
 ) -> Estimate:
     """Just-identified 2SLS with HC1 robust standard errors."""
+    _validate_covariates(covariates, {treatment, outcome, instrument})
     if instrument in (treatment, outcome) or instrument in covariates:
         raise ValueError("The instrument must differ from treatment, outcome, and covariates")
     W = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(df), 0))

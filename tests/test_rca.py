@@ -85,6 +85,25 @@ def test_shift_share_identity_exact():
         assert parts == pytest.approx(ss["total"], abs=1e-12)
 
 
+@pytest.mark.parametrize(
+    ("num0", "den0", "num1", "den1", "message"),
+    [
+        ([0], [0], [0], [1], "baseline denominator total"),
+        ([0], [1], [0], [0], "current denominator total"),
+        ([0], [1, 2], [0], [1, 2], "same non-zero length"),
+        ([0], [1], [0, 1], [1], "same non-zero length"),
+        ([np.nan], [1], [0], [1], "finite values"),
+        ([0], [-1], [0], [1], "non-negative"),
+        ([0, 0], [1e308, 1e308], [0, 0], [1, 1], "baseline denominator total"),
+        ([], [], [], [], "same non-zero length"),
+        ([[0]], [[1]], [[0]], [[1]], "one-dimensional"),
+    ],
+)
+def test_shift_share_rejects_undefined_or_malformed_inputs(num0, den0, num1, den1, message):
+    with pytest.raises(ValueError, match=message):
+        T.shift_share(num0, den0, num1, den1)
+
+
 def test_tool_decomposition_and_contributions_sum_to_total(by_family):
     sc = by_family["mix_shift"][0]
     for dim in DIMENSIONS:

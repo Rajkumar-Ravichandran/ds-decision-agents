@@ -398,6 +398,7 @@ def test_run_rca_eval_writes_run_directory(tmp_path):
     )
     for name in ("config.json", "results.jsonl", "events.jsonl", "summary.json"):
         assert (run_dir / name).exists()
+    assert len(json.loads((run_dir / "config.json").read_text())["source_fingerprint"]) == 64
     rows = read_results(run_dir)
     assert len(rows) == 1 and rows[0]["score"]["exact_match"]
     summary = json.loads((run_dir / "summary.json").read_text())

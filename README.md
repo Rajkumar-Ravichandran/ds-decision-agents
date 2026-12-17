@@ -41,6 +41,11 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 
 Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
 `summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.
+The run config includes a SHA-256 source fingerprint for the working-tree Python package,
+dependency lockfile, and adjacent editable `ds-agent-core` source when available. This lets you
+check whether two runs used the same local code. It does not identify remote model weights or
+provider-side changes. A run cannot resume after its source fingerprint changes. Older runs with
+no fingerprint need a new run name so that results from unknown code versions are not combined.
 
 ## Baselines (no LLM)
 

@@ -7,6 +7,7 @@ evaluator's. Intervals are normal-approximation 95% intervals.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -286,21 +287,66 @@ def _panel_design(
     return X, groups
 
 
+def _ordered_periods(values: pd.Series) -> list[Any]:
+    """Sort periods chronologically for numeric and naturally sortable string labels."""
+    if values.isna().any():
+        raise ValueError("time periods must not contain missing values")
+    periods = list(pd.unique(values))
+    if not periods:
+        raise ValueError("at least one time period is required")
+    if all(isinstance(period, str) for period in periods):
+        try:
+            numeric = [float(period) for period in periods]
+        except ValueError:
+            numeric = []
+        if numeric and np.isfinite(numeric).all():
+            if len(set(numeric)) != len(numeric):
+                raise ValueError("string time periods have ambiguous numeric ordering")
+            return [period for _, period in sorted(zip(numeric, periods, strict=True))]
+        return sorted(periods, key=_natural_period_key)
+    try:
+        return sorted(periods)
+    except TypeError as exc:
+        raise ValueError("time periods must use one consistently sortable type") from exc
+
+
+def _natural_period_key(value: str) -> tuple[tuple[int, int | str], ...]:
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part.casefold())
+        for part in re.split(r"(\d+)", value)
+    )
+
+
+def _first_treated_periods(
+    df: pd.DataFrame, unit: str, time: str, treatment: np.ndarray
+) -> tuple[np.ndarray, list[Any], list[Any]]:
+    if df[unit].isna().any():
+        raise ValueError("unit identifiers must not contain missing values")
+    periods = _ordered_periods(df[time])
+    rank = {period: index for index, period in enumerate(periods)}
+    group = df.assign(_d=treatment).groupby(unit)["_d"].transform("max").to_numpy()
+    treated_rows = df.loc[treatment == 1, [unit, time]].copy()
+    treated_rows["_period_rank"] = treated_rows[time].map(rank)
+    first_rank_by_unit = treated_rows.groupby(unit)["_period_rank"].min()
+    first_periods = [periods[int(period_rank)] for period_rank in first_rank_by_unit]
+    return group, periods, first_periods
+
+
 def _adoption(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[np.ndarray, Any]:
     d = _binary(df, treatment)
-    group = df.assign(_d=d).groupby(unit)["_d"].transform("max").to_numpy()
-    first = df.loc[d == 1].groupby(unit)[time].min()
-    if first.nunique() > 1:
+    group, _, first_periods = _first_treated_periods(df, unit, time, d)
+    unique_first_periods = list(dict.fromkeys(first_periods))
+    if len(unique_first_periods) > 1:
         raise ValueError("Staggered adoption is not supported; all units must start together")
-    return group, _py(first.iloc[0])
+    return group, _py(unique_first_periods[0])
 
 
 def _cohorts(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[np.ndarray, list]:
     """Ever-treated indicator per row and the sorted distinct first-treated periods."""
     d = _binary(df, treatment)
-    group = df.assign(_d=d).groupby(unit)["_d"].transform("max").to_numpy()
-    first = df.loc[d == 1].groupby(unit)[time].min()
-    return group, sorted(_py(p) for p in first.unique())
+    group, periods, first_periods = _first_treated_periods(df, unit, time, d)
+    rank = {period: index for index, period in enumerate(periods)}
+    return group, sorted((_py(p) for p in set(first_periods)), key=rank.__getitem__)
 
 
 def did(
@@ -357,8 +403,10 @@ def event_study(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome:
     are zero, with (q, n_clusters - 1) degrees of freedom.
     """
     group, first = _adoption(df, unit, time, treatment)
-    periods = sorted(_py(p) for p in df[time].unique())
-    pre = [p for p in periods if p < first]
+    periods = [_py(p) for p in _ordered_periods(df[time])]
+    rank = {period: index for index, period in enumerate(periods)}
+    first_rank = rank[first]
+    pre = [p for p in periods if rank[p] < first_rank]
     if len(pre) < 2:
         raise ValueError("Need at least two pre-treatment periods for an event study")
     ref = pre[-1]
@@ -372,7 +420,14 @@ def event_study(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome:
         b, s = float(res.params[n]), float(res.bse[n])
         lo, hi = _interval(b, s)
         coefs.append(
-            {"period": p, "pre": bool(p < first), "coef": b, "se": s, "ci_low": lo, "ci_high": hi}
+            {
+                "period": p,
+                "pre": rank[p] < first_rank,
+                "coef": b,
+                "se": s,
+                "ci_low": lo,
+                "ci_high": hi,
+            }
         )
     pre_names = [names[p] for p in pre if p != ref]
     b = res.params[pre_names].to_numpy()

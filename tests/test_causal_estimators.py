@@ -173,6 +173,30 @@ def test_event_study_pretrend_wald_matches_statsmodels(panel):
     assert es.pretrend_p > 0.01
 
 
+def test_event_study_orders_numeric_string_periods_numerically():
+    periods = ("1", "2", "3", "10", "11", "12")
+    rows = []
+    for unit in range(24):
+        treated = unit < 12
+        for index, period in enumerate(periods):
+            treatment = int(treated and index >= 3)
+            rows.append(
+                {
+                    "unit": unit,
+                    "period": period,
+                    "treatment": treatment,
+                    "outcome": unit * 0.1 + index + 3 * treatment,
+                }
+            )
+
+    result = E.event_study(pd.DataFrame(rows), "unit", "period", "treatment", "outcome")
+
+    assert result.first_treated_period == "10"
+    assert result.reference_period == "3"
+    assert [item["period"] for item in result.coefficients] == ["1", "2", "10", "11", "12"]
+    assert [item["period"] for item in result.coefficients if item["pre"]] == ["1", "2"]
+
+
 def test_event_study_rejects_staggered_adoption(panel):
     stag = panel.copy()
     stag.loc[(stag.u == 0) & (stag.p == 2), "d"] = 1

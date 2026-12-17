@@ -92,6 +92,18 @@ def test_overlap_rejects_invalid_or_unrepresentable_clip(cross, clip):
         E.overlap(cross, "t", ["x"], clip=clip)
 
 
+def test_overlap_extreme_share_uses_unclipped_propensities(monkeypatch):
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 1.0, 2.0, 3.0]})
+    raw = np.array([0.001, 0.2, 0.96, 0.999])
+    monkeypatch.setattr(E, "propensity_scores", lambda *_: raw)
+
+    result = E.overlap(df, "t", ["x"], clip=0.01)
+
+    assert result["share_extreme_propensity"] == pytest.approx(0.75)
+    assert result["propensity_treated"]["q00"] == pytest.approx(0.96)
+    assert result["max_weight"] == pytest.approx(1.25)
+
+
 def test_overlap_accepts_representable_clip_near_one_half(cross):
     clip = np.nextafter(0.5, 0.0)
     result = E.overlap(cross, "t", ["x"], clip=clip)

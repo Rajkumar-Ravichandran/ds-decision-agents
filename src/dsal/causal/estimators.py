@@ -204,7 +204,8 @@ def overlap(
     """Propensity distribution by group, effective sample sizes, and balance before/after IPW."""
     clip = _validate_clip(clip)
     t = _binary(df, treatment)
-    e = np.clip(propensity_scores(df, treatment, covariates), clip, 1 - clip)
+    raw_e = propensity_scores(df, treatment, covariates)
+    e = np.clip(raw_e, clip, 1 - clip)
     w = np.where(t == 1, 1 / e, 1 / (1 - e))
 
     def ess(v: np.ndarray) -> float:
@@ -224,7 +225,7 @@ def overlap(
     return {
         "propensity_treated": quantiles(e[t == 1]),
         "propensity_control": quantiles(e[t == 0]),
-        "share_extreme_propensity": float(((e < 0.05) | (e > 0.95)).mean()),
+        "share_extreme_propensity": float(((raw_e < 0.05) | (raw_e > 0.95)).mean()),
         "ess_treated": ess(w[t == 1]),
         "ess_control": ess(w[t == 0]),
         "max_weight": float(w.max()),

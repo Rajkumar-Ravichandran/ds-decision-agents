@@ -144,16 +144,44 @@ def propensity_scores(df: pd.DataFrame, treatment: str, covariates: list[str]) -
 
 
 def _weighted_mean_var(x: np.ndarray, w: np.ndarray) -> tuple[float, float]:
-    m = float(np.average(x, weights=w))
-    return m, float(np.average((x - m) ** 2, weights=w))
+    scale = float(w.max())
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("weights must have positive finite mass in each treatment group")
+    normalized = w / scale
+    if np.any((w > 0) & (normalized == 0)):
+        raise ValueError("weight range exceeds floating-point precision for balance diagnostics")
+    m = float(np.average(x, weights=normalized))
+    sum_w = float(normalized.sum())
+    sum_w_squared = float(np.dot(normalized, normalized))
+    denominator = sum_w - sum_w_squared / sum_w
+    if denominator <= 0:
+        return m, float("nan")
+    variance = float(np.dot(normalized, (x - m) ** 2) / denominator)
+    return m, variance
+
+
+def _validate_clip(clip: float) -> float:
+    """Require a probability threshold that leaves a non-empty clipping interval."""
+    try:
+        value = float(clip)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("clip must be a finite number strictly between 0 and 0.5") from exc
+    upper = 1.0 - value
+    if not np.isfinite(value) or not 0 < value < 0.5 or not value < upper < 1.0:
+        raise ValueError("clip must be a finite number strictly between 0 and 0.5")
+    return value
 
 
 def balance(
     df: pd.DataFrame, treatment: str, covariates: list[str], weights: np.ndarray | None = None
 ) -> dict[str, float | None]:
-    """Standardized mean difference per covariate; undefined values are None."""
+    """Weighted-mean difference scaled by pooled weighted sample SD; undefined values are None."""
     t = _binary(df, treatment)
     w = np.ones(len(t)) if weights is None else np.asarray(weights, dtype=float)
+    if w.shape != t.shape or not np.isfinite(w).all() or (w < 0).any() or not (w > 0).any():
+        raise ValueError("weights must be finite, non-negative, and match the observations")
+    if any(not np.any(w[t == group] > 0) for group in (0, 1)):
+        raise ValueError("weights must have positive finite mass in each treatment group")
     if covariates and (np.count_nonzero(t == 1) < 2 or np.count_nonzero(t == 0) < 2):
         raise ValueError(
             "At least two observations per treatment group are required to estimate balance"
@@ -161,9 +189,9 @@ def balance(
     out = {}
     for c in covariates:
         x = _numeric(df, [c])[c].to_numpy()
-        scale = np.sqrt((x[t == 1].var(ddof=1) + x[t == 0].var(ddof=1)) / 2)
-        m1, _ = _weighted_mean_var(x[t == 1], w[t == 1])
-        m0, _ = _weighted_mean_var(x[t == 0], w[t == 0])
+        m1, v1 = _weighted_mean_var(x[t == 1], w[t == 1])
+        m0, v0 = _weighted_mean_var(x[t == 0], w[t == 0])
+        scale = np.sqrt((v1 + v0) / 2)
         difference = m1 - m0
         out[c] = float(difference / scale) if scale > 0 else (0.0 if difference == 0 else None)
     return out
@@ -173,6 +201,7 @@ def overlap(
     df: pd.DataFrame, treatment: str, covariates: list[str], clip: float = 0.01
 ) -> dict[str, Any]:
     """Propensity distribution by group, effective sample sizes, and balance before/after IPW."""
+    clip = _validate_clip(clip)
     t = _binary(df, treatment)
     e = np.clip(propensity_scores(df, treatment, covariates), clip, 1 - clip)
     w = np.where(t == 1, 1 / e, 1 / (1 - e))
@@ -197,6 +226,8 @@ def overlap(
         "share_extreme_propensity": float(((e < 0.05) | (e > 0.95)).mean()),
         "ess_treated": ess(w[t == 1]),
         "ess_control": ess(w[t == 0]),
+        "max_weight": float(w.max()),
+        "weight_cv": float(w.std(ddof=0) / w.mean()),
         "smd_before": before,
         "smd_after": after,
         "max_abs_smd_before": max_abs_smd(before),
@@ -212,6 +243,7 @@ def ipw(
     The SE comes from weighted least squares with HC1 and ignores propensity estimation error,
     which is usually conservative for the ATE.
     """
+    clip = _validate_clip(clip)
     t = _binary(df, treatment)
     y = _numeric(df, [outcome])[outcome].to_numpy()
     e = np.clip(propensity_scores(df, treatment, covariates), clip, 1 - clip)
@@ -232,6 +264,8 @@ def ipw(
             "share_extreme_propensity": diag["share_extreme_propensity"],
             "ess_treated": diag["ess_treated"],
             "ess_control": diag["ess_control"],
+            "max_weight": diag["max_weight"],
+            "weight_cv": diag["weight_cv"],
             "max_abs_smd_before": diag["max_abs_smd_before"],
             "max_abs_smd_after": diag["max_abs_smd_after"],
         },

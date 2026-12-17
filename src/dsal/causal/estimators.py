@@ -325,6 +325,13 @@ def _first_treated_periods(
     periods = _ordered_periods(df[time])
     rank = {period: index for index, period in enumerate(periods)}
     group = df.assign(_d=treatment).groupby(unit)["_d"].transform("max").to_numpy()
+    ordered = df[[unit, time]].copy()
+    ordered["_d"] = treatment
+    ordered["_period_rank"] = ordered[time].map(rank)
+    ordered = ordered.sort_values([unit, "_period_rank"], kind="stable")
+    reversals = ordered.groupby(unit)["_d"].diff().lt(0)
+    if reversals.any():
+        raise ValueError("treatment must be absorbing after adoption")
     treated_rows = df.loc[treatment == 1, [unit, time]].copy()
     treated_rows["_period_rank"] = treated_rows[time].map(rank)
     first_rank_by_unit = treated_rows.groupby(unit)["_period_rank"].min()

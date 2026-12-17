@@ -204,6 +204,14 @@ def test_event_study_rejects_staggered_adoption(panel):
         E.event_study(stag, "u", "p", "d", "y")
 
 
+def test_event_study_rejects_treatment_reversal(panel):
+    reversed_treatment = panel.copy()
+    reversed_treatment.loc[(reversed_treatment.u == 0) & (reversed_treatment.p == 4), "d"] = 0
+
+    with pytest.raises(ValueError, match="absorbing"):
+        E.event_study(reversed_treatment, "u", "p", "d", "y")
+
+
 def test_two_sls_matches_wald_estimator_and_sandbox():
     rng = np.random.default_rng(2)
     n = 5000

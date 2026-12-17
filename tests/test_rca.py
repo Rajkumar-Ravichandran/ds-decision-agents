@@ -369,7 +369,7 @@ def test_end_to_end_episode_with_critic():
     assert score_report(res.checked_report, sc.truth)["exact_match"]
     assert not score_report(res.raw_report, sc.truth)["exact_match"]
     assert "critic" in events
-    assert "Is this a real change" in model.seen[0][1]["content"]
+    assert "Use tools to quantify the change" in model.seen[0][1]["content"]
 
 
 def test_run_rca_eval_writes_run_directory(tmp_path):

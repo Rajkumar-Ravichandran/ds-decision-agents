@@ -274,6 +274,119 @@ def ipw(
     )
 
 
+def cross_fitted_aipw(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    covariates: list[str],
+    folds: int = 5,
+    seed: int = 0,
+    clip: float = 0.01,
+) -> Estimate:
+    """Cross-fitted AIPW ATE with logistic propensity and arm-specific linear outcome models.
+
+    The influence-function standard error is appropriate for iid rows under unconfoundedness,
+    overlap, and correct specification of either the propensity or both outcome regressions.
+    Cross-fitting prevents each row from training the nuisance predictions used in its own score.
+    This parametric implementation does not make misspecified models correct. Propensity clipping
+    can introduce bias when it truncates true propensities, so the clipped share is reported.
+    """
+    clip = _validate_clip(clip)
+    if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
+        raise ValueError("folds must be an integer of at least 2")
+    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+
+    t = _binary(df, treatment)
+    y = _numeric(df, [outcome])[outcome].to_numpy()
+    x = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(t), 0))
+    arm_counts = np.bincount(t.astype(int), minlength=2)
+    if (arm_counts < folds).any():
+        raise ValueError("Each treatment group needs at least one observation per fold")
+
+    rng = np.random.default_rng(seed)
+    fold_id = np.empty(len(t), dtype=int)
+    for arm in (0, 1):
+        indices = rng.permutation(np.flatnonzero(t == arm))
+        fold_id[indices] = np.arange(len(indices)) % folds
+
+    design = np.column_stack((np.ones(len(t)), x))
+    raw_e = np.empty(len(t), dtype=float)
+    mu0 = np.empty(len(t), dtype=float)
+    mu1 = np.empty(len(t), dtype=float)
+    for fold in range(folds):
+        train = fold_id != fold
+        test = ~train
+        train_counts = np.bincount(t[train].astype(int), minlength=2)
+        if (train_counts < x.shape[1] + 2).any():
+            raise ValueError(
+                "Each fold needs at least covariates + 2 training observations "
+                "in each treatment group"
+            )
+        if x.shape[1]:
+            propensity = sm.Logit(t[train], design[train]).fit(disp=0, maxiter=200)
+            if not propensity.mle_retvals.get("converged", False):
+                raise RuntimeError("Cross-fitted logistic propensity model did not converge")
+            raw_e[test] = propensity.predict(design[test])
+        else:
+            raw_e[test] = t[train].mean()
+        for arm, predictions in ((0, mu0), (1, mu1)):
+            arm_train = train & (t == arm)
+            coefficients, _, rank, _ = np.linalg.lstsq(
+                design[arm_train], y[arm_train], rcond=None
+            )
+            if rank < design.shape[1]:
+                raise ValueError("Cross-fitted outcome model design is rank deficient")
+            predictions[test] = design[test] @ coefficients
+
+    if not np.isfinite(raw_e).all() or (raw_e < 0).any() or (raw_e > 1).any():
+        raise ValueError("Cross-fitted propensity predictions must be finite probabilities")
+    if not np.isfinite(mu0).all() or not np.isfinite(mu1).all():
+        raise ValueError("Cross-fitted outcome predictions must be finite")
+
+    e = np.clip(raw_e, clip, 1 - clip)
+    scores = mu1 - mu0 + t * (y - mu1) / e - (1 - t) * (y - mu0) / (1 - e)
+    if not np.isfinite(scores).all():
+        raise ValueError("Cross-fitted AIPW scores must be finite")
+    estimate = float(scores.mean())
+    se = float(scores.std(ddof=1) / np.sqrt(len(scores)))
+    lo, hi = _interval(estimate, se)
+    weights = np.where(t == 1, 1 / e, 1 / (1 - e))
+    before = balance(df, treatment, covariates)
+    after = balance(df, treatment, covariates, weights)
+
+    def effective_sample_size(values: np.ndarray) -> float:
+        return float(values.sum() ** 2 / np.square(values).sum())
+
+    def max_abs_smd(values: dict[str, float | None]) -> float | None:
+        if any(value is None for value in values.values()):
+            return None
+        return max((abs(value) for value in values.values() if value is not None), default=0.0)
+
+    return Estimate(
+        "aipw",
+        estimate,
+        se,
+        lo,
+        hi,
+        len(y),
+        {
+            "covariates": list(covariates),
+            "folds": folds,
+            "seed": int(seed),
+            "propensity_model": "logistic regression",
+            "outcome_model": "separate linear regression by treatment arm",
+            "share_extreme_propensity": float(((raw_e < 0.05) | (raw_e > 0.95)).mean()),
+            "share_clipped_propensity": float(((raw_e < clip) | (raw_e > 1 - clip)).mean()),
+            "ess_treated": effective_sample_size(weights[t == 1]),
+            "ess_control": effective_sample_size(weights[t == 0]),
+            "max_weight": float(weights.max()),
+            "max_abs_smd_before": max_abs_smd(before),
+            "max_abs_smd_after": max_abs_smd(after),
+        },
+    )
+
+
 def _panel_design(
     df: pd.DataFrame, unit: str, time: str, extra: pd.DataFrame
 ) -> tuple[pd.DataFrame, np.ndarray]:

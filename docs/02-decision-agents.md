@@ -154,3 +154,11 @@ conditioning the intended estimators cover 90-100% of the time.
 
 Baselines: `adjust_all` 5.0% (2/40), `design_rules` 10.0% (4/40). Running the intended approach
 through the agent's tools scores 40/40.
+
+The hard tier now includes a cross-fitted AIPW tool for cross-sectional ATEs. Its logistic
+propensity model and arm-specific linear outcome models use five stratified folds. A separate
+100-replicate simulation tests coverage when either nuisance model is misspecified. It reports
+nominal-range coverage in both tested cases, while also showing higher AIPW RMSE than IPW when the
+propensity model is correct and the outcome model is misspecified. This is synthetic estimator
+evidence. It does not measure LLM tool selection or performance on real data. See the
+[protocol and results](evaluations/aipw-crossfit-20261217/aipw-simulation.md).

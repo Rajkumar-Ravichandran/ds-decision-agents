@@ -91,6 +91,34 @@ timing only in the data dictionary, and add tools (`instrument_diagnostics`, `st
 schemas are unchanged, and a test pins a hash of them. Baselines on the hard tier: `adjust_all` 5.0% (2/40),
 `design_rules` 10.0% (4/40); running the intended approach through the tools scores 40/40.
 
+The hard tier also provides `aipw`, a five-fold, stratified cross-fitted augmented inverse-propensity
+weighted ATE estimator. It fits a logistic propensity model and separate linear outcome models by
+treatment arm, then uses the augmented score for the estimate and influence-function interval. This
+uses the orthogonal-score and cross-fitting approach described in [double/debiased machine learning
+for treatment effects](https://doi.org/10.1257/aer.p20171038). Under unconfoundedness and adequate
+overlap, it is consistent if the propensity model is correct or both outcome models are correct.
+Cross-fitting prevents each row from fitting the nuisance predictions used for its own score. It
+does not address unmeasured confounding, poor overlap, or misspecification of both model types. The
+default propensity clip can invalidate the correct-propensity condition when it truncates true
+scores, so inspect `share_clipped_propensity` in the tool diagnostics. The two simulated cases had
+no clipped predictions. The current implementation uses linear nuisance models. Tests
+cover recovery when either one of the two model types is misspecified. No benchmark performance result
+is claimed for an LLM using this tool. The [reproducible 100-replicate simulation](docs/evaluations/aipw-crossfit-20261217/aipw-simulation.md)
+shows 96% interval coverage and RMSE 0.048 for AIPW when the outcome model is correct and the
+propensity model is misspecified. When the propensity model is correct and the outcome model is
+misspecified, AIPW coverage is 95% with RMSE 0.343, while IPW coverage is 96% with RMSE 0.271.
+This illustrates that AIPW can retain coverage under the tested misspecification, but it does not
+always reduce error versus a correctly specified single nuisance model. The Wilson intervals are
+wide at 100 repetitions, and these simulated results do not establish performance on real data.
+
+Reproduce the simulation after setup:
+
+```bash
+uv run python experiments/evaluate_aipw_doubly_robust.py \
+  --replicates 100 --n 2000 --seed 20261217 \
+  --out docs/evaluations/aipw-crossfit-20261217
+```
+
 ## Layout
 
 ```

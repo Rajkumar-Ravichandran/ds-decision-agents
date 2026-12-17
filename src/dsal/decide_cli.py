@@ -29,6 +29,29 @@ def _run_name(name: str) -> str:
         raise typer.BadParameter(str(exc), param_hint="--name") from exc
 
 
+@app.command("practice-causal")
+def practice_causal_cmd(
+    rounds: int = typer.Option(5, min=1, max=40, help="Number of simulated cases."),
+    scenario_seed: int = typer.Option(200_000, help="Seed for repeatable scenarios."),
+    tier: str = typer.Option("standard", help="Scenario tier: standard or hard."),
+) -> None:
+    """Play causal-inference cases with interactive tools and deterministic scoring."""
+    from dsal.causal.practice import PRACTICE_TIERS, practice_causal
+
+    if tier not in PRACTICE_TIERS:
+        raise typer.BadParameter(f"choose from {', '.join(PRACTICE_TIERS)}", param_hint="--tier")
+    try:
+        practice_causal(
+            rounds=rounds,
+            scenario_seed=scenario_seed,
+            tier=tier,
+            ask=input,
+            say=lambda text: console.print(text, markup=False),
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
 @app.command("abtest")
 def abtest(
     name: str = typer.Option(

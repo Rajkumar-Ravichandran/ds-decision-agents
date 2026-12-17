@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+from typer.testing import CliRunner
+
+from dsal.causal.practice import PRACTICE_TOOL_LIMITS, play_scenario, practice_causal
+from dsal.causal.simulator import make_scenario
+from dsal.decide_cli import app
+
+
+def _action(tool: str, arguments: dict) -> str:
+    return json.dumps({"tool": tool, "arguments": arguments})
+
+
+def test_practice_grades_an_abstention_without_showing_ground_truth():
+    scenario = make_scenario("unobserved_confounding", 0, seed=200_000)
+    assert not scenario.truth.identifiable
+    answers = iter(
+        (
+            _action("describe_data", {}),
+            _action(
+                "conclude",
+                {
+                    "strategy": "abstain",
+                    "reasoning": "The assignment process leaves an unmeasured confounder.",
+                    "cited_tool_steps": [1],
+                },
+            ),
+        )
+    )
+    output: list[str] = []
+
+    score = play_scenario(scenario, ask=lambda _: next(answers), say=output.append)
+
+    assert score is not None and score.correct and score.citations_valid
+    rendered = "\n".join(output)
+    assert "truth" not in rendered.lower()
+    assert "should_abstain" not in rendered
+    assert "valid_strategies" not in rendered
+
+
+def test_practice_reprompts_bad_json_and_stops_cleanly():
+    scenario = make_scenario("randomized", 0, seed=200_000)
+    answers = iter(("not-json", "quit"))
+    output: list[str] = []
+
+    result = play_scenario(scenario, ask=lambda _: next(answers), say=output.append)
+
+    assert result is None
+    assert any("valid JSON object" in line for line in output)
+
+
+def test_practice_stops_after_three_invalid_json_actions():
+    scenario = make_scenario("randomized", 0, seed=200_000)
+    answers = iter(("{", "no", "[]"))
+    output: list[str] = []
+
+    result = play_scenario(scenario, ask=lambda _: next(answers), say=output.append)
+
+    assert result is None
+    assert any("Too many invalid actions" in line for line in output)
+
+
+def test_practice_stops_after_three_unknown_tools():
+    scenario = make_scenario("randomized", 0, seed=200_000)
+    answers = iter([_action("unknown", {})] * 3)
+    output: list[str] = []
+
+    result = play_scenario(scenario, ask=lambda _: next(answers), say=output.append)
+
+    assert result is None
+    assert sum("Unknown tool" in line for line in output) == 3
+    assert any("Too many invalid actions" in line for line in output)
+
+
+def test_practice_enforces_evidence_tool_limit():
+    scenario = make_scenario("unobserved_confounding", 0, seed=200_000)
+    answers = iter(
+        [
+            *([_action("describe_data", {})] * (PRACTICE_TOOL_LIMITS["standard"] + 1)),
+            _action(
+                "conclude",
+                {
+                    "strategy": "abstain",
+                    "reasoning": "No defensible identification strategy is available.",
+                    "cited_tool_steps": [1],
+                },
+            ),
+        ]
+    )
+    output: list[str] = []
+
+    score = play_scenario(scenario, ask=lambda _: next(answers), say=output.append)
+
+    assert score is not None and score.correct
+    assert any("Tool limit reached" in line for line in output)
+
+
+@pytest.mark.parametrize("tier", ["unknown", "expert"])
+def test_practice_rejects_unknown_tier(tier):
+    with pytest.raises(ValueError, match="tier must be"):
+        practice_causal(tier=tier, ask=lambda _: "quit", say=lambda _: None)
+
+
+@pytest.mark.parametrize("rounds", [0, 41, -1, 1.5, True])
+def test_practice_rejects_invalid_round_count(rounds):
+    with pytest.raises(ValueError, match="rounds must be"):
+        practice_causal(rounds=rounds, ask=lambda _: "quit", say=lambda _: None)
+
+
+def test_cli_practice_causal_runs_without_a_model_call():
+    result = CliRunner().invoke(
+        app,
+        ["practice-causal", "--rounds", "1", "--tier", "standard"],
+        input="quit\n",
+    )
+    assert result.exit_code == 0
+    assert "Causal case 1/1" in result.output
+    assert "Action JSON" in result.output
+    assert "Practice session stopped." in result.output

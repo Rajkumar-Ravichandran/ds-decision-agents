@@ -16,6 +16,7 @@ answer. Standard-tier prompts, tools and schemas are unchanged.
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -246,6 +247,30 @@ def _summary(sc: Scenario) -> dict[str, Any]:
     return out
 
 
+def _json_safe(value: Any, path: str, non_finite: dict[str, str]) -> Any:
+    """Replace non-finite numbers with null and retain their meaning in valid JSON metadata."""
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and not math.isfinite(value):
+        if math.isnan(value):
+            kind = "undefined"
+        else:
+            kind = "positive_infinity" if value > 0 else "negative_infinity"
+        non_finite[path] = kind
+        return None
+    if isinstance(value, dict):
+        return {
+            key: _json_safe(item, f"{path}.{key}", non_finite)
+            for key, item in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [
+            _json_safe(item, f"{path}[{index}]", non_finite)
+            for index, item in enumerate(value)
+        ]
+    return value
+
+
 class CausalTools:
     """Tool functions bound to one scenario, with a registry of every result they return."""
 
@@ -308,7 +333,11 @@ class CausalTools:
     def _record(self, tool: str, payload: dict[str, Any], **meta: Any) -> str:
         step = len(self.results) + 1
         self.results.append({"step": step, "tool": tool, **meta})
-        return json.dumps({"step": step, **payload}, default=str)
+        non_finite: dict[str, str] = {}
+        safe_payload = _json_safe({"step": step, **payload}, "$", non_finite)
+        if non_finite:
+            safe_payload["non_finite_values"] = non_finite
+        return json.dumps(safe_payload, default=str, allow_nan=False)
 
     def _estimate(
         self,

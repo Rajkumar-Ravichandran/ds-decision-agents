@@ -158,6 +158,29 @@ def test_tools_validate_inputs_and_number_results():
     assert out["step"] == 2 and ct.results[-1]["covariates"] == ["prior_spend", "tenure_months"]
 
 
+def test_tool_results_are_strict_json_and_preserve_non_finite_diagnostic_meaning():
+    ct = CausalTools(make_scenario("observed_confounding", 0))
+    result = ct._record(
+        "balance_check",
+        {
+            "smd_before": {"separated": float("inf"), "undefined": float("nan")},
+            "values": [float("-inf")],
+        },
+    )
+
+    def reject_nonstandard_constant(value):
+        raise ValueError(f"non-standard JSON constant: {value}")
+
+    parsed = json.loads(result, parse_constant=reject_nonstandard_constant)
+    assert parsed["smd_before"] == {"separated": None, "undefined": None}
+    assert parsed["values"] == [None]
+    assert parsed["non_finite_values"] == {
+        "$.smd_before.separated": "positive_infinity",
+        "$.smd_before.undefined": "undefined",
+        "$.values[0]": "negative_infinity",
+    }
+
+
 def test_fake_model_episode_adjusts_and_concludes():
     sc = make_scenario("observed_confounding", 0)
     covs = ["prior_spend", "tenure_months"]

@@ -6,7 +6,14 @@ import pytest
 from dsal.agent_loop import ToolStep
 from dsal.llm import FakeModel, Reply, ToolCall
 from dsal.rca import tools as T
-from dsal.rca.agent import baseline_report, check_claim, critique, evidence_map, investigate
+from dsal.rca.agent import (
+    baseline_report,
+    check_claim,
+    critique,
+    evidence_map,
+    investigate,
+    question,
+)
 from dsal.rca.evaluate import read_results, run_rca_eval, score_report, summarize
 from dsal.rca.scenarios import ALPHA, DIMENSIONS, FAMILIES, RootCause, Truth, make_scenario
 from dsal.testing import call
@@ -25,6 +32,20 @@ def test_scenarios_are_deterministic_and_round_robin():
     assert a.id == b.id and a.family == FAMILIES[3]
     assert a.frame.equals(b.frame)
     assert not a.frame.equals(make_scenario(3, seed=6).frame)
+
+
+def test_question_does_not_reveal_precomputed_change(monkeypatch):
+    sc = make_scenario(0, seed=5, family="single_slice_drop")
+
+    def reject_precomputed_significance(*_args, **_kwargs):
+        raise AssertionError("the question must not inspect the precomputed change")
+
+    monkeypatch.setattr(T, "significance", reject_precomputed_significance)
+    prompt = question(sc)
+
+    assert f"How did {sc.metric} change" in prompt
+    assert "Use tools to quantify the change." in prompt
+    assert "went up" not in prompt and "went down" not in prompt
 
 
 def test_significance_agrees_with_truth(by_family):
@@ -348,7 +369,7 @@ def test_end_to_end_episode_with_critic():
     assert score_report(res.checked_report, sc.truth)["exact_match"]
     assert not score_report(res.raw_report, sc.truth)["exact_match"]
     assert "critic" in events
-    assert "Is this a real change" in model.seen[0][1]["content"]
+    assert "Use tools to quantify the change" in model.seen[0][1]["content"]
 
 
 def test_run_rca_eval_writes_run_directory(tmp_path):

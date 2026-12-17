@@ -213,10 +213,8 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not rows:
         return {"n_items": 0}
     by_item: dict[str, list[bool]] = defaultdict(list)
-    rules_by_item: dict[str, bool] = {}
     for r in rows:
         by_item[r["scenario_id"]].append(bool(r["correct"]))
-        rules_by_item[r["scenario_id"]] = bool(r["rules_correct"])
     items = {k: float(np.mean(v)) for k, v in by_item.items()}
     k, n = sum(bool(r["correct"]) for r in rows), len(rows)
     lo, hi = item_bootstrap(np.array(list(items.values())))
@@ -265,9 +263,8 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "mean_steps": round(float(np.mean([r["n_steps"] for r in rows])), 2),
         "mean_latency_s": round(float(np.mean([r["latency_s"] for r in rows])), 2),
         "tokens_per_decision": round(total_tokens / n),
-        "rules_baseline_accuracy": _rate(list(rules_by_item.values())),
+        "rules_baseline_accuracy": _rate([bool(r["rules_correct"]) for r in rows]),
         "rules_baseline_by_trap": {
-            f: _rate([rules_by_item[i] for i in {r["scenario_id"] for r in v}])
-            for f, v in sorted(by_family.items())
+            f: _rate([bool(r["rules_correct"]) for r in v]) for f, v in sorted(by_family.items())
         },
     }

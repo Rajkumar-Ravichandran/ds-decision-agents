@@ -22,7 +22,13 @@ from dsal.causal.agent import BASELINES, CausalResult, Conclusion, run_baseline,
 from dsal.causal.simulator import ADJUSTMENT_STRATEGIES, Scenario, Truth, generate_scenarios
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
-from dsal.run_paths import RUN_FILES, run_directory, run_file, validate_run_name
+from dsal.run_paths import (
+    RUN_FILES,
+    run_directory,
+    run_file,
+    validate_resume_config,
+    validate_run_name,
+)
 from dsal.stats import item_bootstrap
 from dsal.tracing import Emit, EventLog
 
@@ -171,6 +177,7 @@ class CausalRunConfig:
     workers: int = 4
     max_steps: int = 12
     tier: str = "standard"
+    temperature: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -245,11 +252,25 @@ def run_causal_eval(
     validate_run_name(name)
     model_name = model if isinstance(model, str) else model.name
     cfg = CausalRunConfig(
-        name, model_name, list(seeds), n_scenarios, scenario_seed, workers, max_steps, tier
+        name,
+        model_name,
+        list(seeds),
+        n_scenarios,
+        scenario_seed,
+        workers,
+        max_steps,
+        tier,
+        temperature,
     )
     run_dir = run_directory(runs_dir or RUNS_DIR, name)
     run_dir.mkdir(parents=True, exist_ok=True)
     artifact_paths = {filename: run_file(run_dir, filename) for filename in RUN_FILES}
+    validate_resume_config(
+        artifact_paths["config.json"],
+        artifact_paths["events.jsonl"],
+        artifact_paths["results.jsonl"],
+        cfg.to_dict(),
+    )
     artifact_paths["config.json"].write_text(json.dumps(cfg.to_dict(), indent=2))
     log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["item_id"], r["seed"]) for r in read_results(run_dir)}

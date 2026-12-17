@@ -392,3 +392,33 @@ def test_run_rca_eval_writes_run_directory(tmp_path):
     s = json.loads((base / "summary.json").read_text())
     assert s["n_items"] == 7 and "critic" not in s
     assert s["false_incident_by_family"]["expected_seasonality"]["rate"] == 1.0
+
+
+def test_run_rca_eval_rejects_changed_configuration_on_resume(tmp_path):
+    run_dir = run_rca_eval(
+        "resume-config",
+        "unused",
+        mode="baseline",
+        seeds=[0],
+        workers=1,
+        n_scenarios=1,
+        scenario_seed=0,
+        runs_dir=tmp_path,
+    )
+    config_before = (run_dir / "config.json").read_text()
+    results_before = (run_dir / "results.jsonl").read_text()
+
+    with pytest.raises(ValueError, match="configuration differs from existing artifacts"):
+        run_rca_eval(
+            "resume-config",
+            "unused",
+            mode="baseline",
+            seeds=[0],
+            workers=1,
+            n_scenarios=1,
+            scenario_seed=1,
+            runs_dir=tmp_path,
+        )
+
+    assert (run_dir / "config.json").read_text() == config_before
+    assert (run_dir / "results.jsonl").read_text() == results_before

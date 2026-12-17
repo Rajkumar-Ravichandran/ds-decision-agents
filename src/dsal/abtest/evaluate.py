@@ -26,7 +26,13 @@ from dsal.abtest.agent import AgentRun, rules_policy, run_agent, score_decision
 from dsal.abtest.simulator import ScenarioSpec, build_scenario, make_specs
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
-from dsal.run_paths import RUN_FILES, run_directory, run_file, validate_run_name
+from dsal.run_paths import (
+    RUN_FILES,
+    run_directory,
+    run_file,
+    validate_resume_config,
+    validate_run_name,
+)
 from dsal.stats import item_bootstrap, wilson
 from dsal.tracing import EventLog
 
@@ -107,19 +113,12 @@ def run_abtest_eval(
         "litellm_version": version("litellm"),
         "model_revision": os.environ.get("DSAL_MODEL_REVISION"),
     }
-    has_prior_events = artifact_paths["events.jsonl"].exists() and artifact_paths[
-        "events.jsonl"
-    ].stat().st_size > 0
-    has_prior_results = artifact_paths["results.jsonl"].exists() and artifact_paths[
-        "results.jsonl"
-    ].stat().st_size > 0
-    if has_prior_events or has_prior_results:
-        try:
-            previous_config = json.loads(artifact_paths["config.json"].read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise ValueError("existing run artifacts have no valid config; use a new run name") from exc
-        if previous_config != config:
-            raise ValueError("run configuration differs from existing artifacts; use a new run name")
+    validate_resume_config(
+        artifact_paths["config.json"],
+        artifact_paths["events.jsonl"],
+        artifact_paths["results.jsonl"],
+        config,
+    )
     artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
     log = EventLog(artifact_paths["events.jsonl"])
     done = {

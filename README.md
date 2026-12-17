@@ -14,9 +14,7 @@ Guardrails built in: a preregistration gate (A/B outcome tools are locked until 
 frozen and hashed), a deterministic critic that drops root-cause claims no tool output supports, and
 grounding checks that an estimate was copied from the cited estimator call.
 
-Part of a three-project set built on [ds-agent-core](../ds-agent-core):
-[ds-analytics-agent](../ds-analytics-agent), this one, and [statarena](../statarena), which packages
-these simulators as a benchmark and RL environment.
+Built on the public [ds-agent-core](https://github.com/Rajkumar-Ravichandran/ds-agent-core) package.
 
 ## Setup
 
@@ -37,6 +35,7 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 | `decide abtest --name RUN [--model rules]` | Experimentation agent over 45 scenarios (5 per trap family); `rules` runs the decision-tree reference |
 | `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
 | `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
+| `decide practice-causal [--tier standard|hard] [--rounds 5]` | Interactive causal cases; call local tools, submit a conclusion, and receive deterministic scoring without a model or API key |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
 | `decide report [RUN...]` | Markdown tables of runs ([docs/results/day2.md](docs/results/day2.md)) |
 

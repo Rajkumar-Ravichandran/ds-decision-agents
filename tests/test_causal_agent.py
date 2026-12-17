@@ -247,6 +247,34 @@ def test_run_causal_eval_writes_run_dir_and_resumes(tmp_path):
     assert len(read_results(run_dir)) == 1
 
 
+def test_run_causal_eval_rejects_changed_temperature_on_resume(tmp_path):
+    run_dir = run_causal_eval(
+        "resume-temperature",
+        "baseline:design_rules",
+        seeds=[0],
+        workers=1,
+        n_scenarios=1,
+        temperature=0.0,
+        runs_dir=tmp_path,
+    )
+    config_before = (run_dir / "config.json").read_text()
+    results_before = (run_dir / "results.jsonl").read_text()
+
+    with pytest.raises(ValueError, match="configuration differs from existing artifacts"):
+        run_causal_eval(
+            "resume-temperature",
+            "baseline:design_rules",
+            seeds=[0],
+            workers=1,
+            n_scenarios=1,
+            temperature=0.7,
+            runs_dir=tmp_path,
+        )
+
+    assert (run_dir / "config.json").read_text() == config_before
+    assert (run_dir / "results.jsonl").read_text() == results_before
+
+
 def test_design_rules_baseline_fails_only_unobserved_confounding(tmp_path):
     run_dir = run_causal_eval("rules", "baseline:design_rules", [0], 4, 8, runs_dir=tmp_path)
     s = json.loads((run_dir / "summary.json").read_text())

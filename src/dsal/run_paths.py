@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path, PureWindowsPath
+from typing import Any
 
 RUN_FILES = ("config.json", "events.jsonl", "results.jsonl", "summary.json")
 
@@ -49,3 +51,24 @@ def run_file(directory: str | Path, filename: str) -> Path:
     except ValueError as exc:
         raise ValueError(f"run artifact is outside its run directory: {filename!r}") from exc
     return target
+
+
+def validate_resume_config(
+    config_path: str | Path,
+    event_path: str | Path,
+    results_path: str | Path,
+    config: dict[str, Any],
+) -> None:
+    """Reject resume when existing trace or result rows belong to another configuration."""
+    has_prior_artifacts = any(
+        path.exists() and path.stat().st_size > 0
+        for path in (Path(event_path), Path(results_path))
+    )
+    if not has_prior_artifacts:
+        return
+    try:
+        previous = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("existing run artifacts have no valid config; use a new run name") from exc
+    if previous != config:
+        raise ValueError("run configuration differs from existing artifacts; use a new run name")

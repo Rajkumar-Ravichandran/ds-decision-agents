@@ -6,7 +6,7 @@ from statsmodels.stats.power import NormalIndPower
 from statsmodels.stats.proportion import confint_proportions_2indep, proportions_ztest
 
 from dsal.abtest import stats_tools as st
-from dsal.abtest.stats_tools import cluster_randomized_ttest
+from dsal.abtest.stats_tools import cluster_randomized_ttest, complete_randomization_test
 
 
 def test_welch_matches_scipy():
@@ -39,6 +39,37 @@ def test_cluster_randomized_ttest_uses_clusters_as_independent_units():
     assert result["se"] == pytest.approx(reference["se"])
     assert result["analysis_unit"] == "cluster"
     assert result["estimand"] == "unweighted difference in mean cluster outcomes"
+
+
+def test_complete_randomization_test_enumerates_fixed_cluster_assignments():
+    data = pd.DataFrame(
+        {
+            "site": np.repeat(["c1", "c2", "t1", "t2"], 2),
+            "arm": np.repeat(["control", "control", "treatment", "treatment"], 2),
+            "outcome": np.repeat([0.0, 1.0, 2.0, 3.0], 2),
+        }
+    )
+
+    result = complete_randomization_test(data, "outcome", "site", "arm")
+
+    assert result["assignments_enumerated"] == 6
+    assert result["n_treated_clusters"] == result["n_control_clusters"] == 2
+    assert result["diff"] == pytest.approx(2.0)
+    assert result["p_value"] == pytest.approx(1 / 3)
+    assert "sharp null" in result["null_hypothesis"]
+
+
+def test_complete_randomization_test_enforces_enumeration_limit():
+    data = pd.DataFrame(
+        {
+            "site": list("abcdef"),
+            "arm": ["control"] * 3 + ["treatment"] * 3,
+            "outcome": [0, 1, 2, 3, 4, 5],
+        }
+    )
+
+    with pytest.raises(ValueError, match="above max_assignments=10"):
+        complete_randomization_test(data, "outcome", "site", "arm", max_assignments=10)
 
 
 @pytest.mark.parametrize(

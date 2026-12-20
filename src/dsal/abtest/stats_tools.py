@@ -7,6 +7,7 @@ reported as booleans, but nothing here returns a decision; deciding is the calle
 from __future__ import annotations
 
 import math
+from itertools import combinations
 from numbers import Integral, Real
 from typing import Any
 
@@ -221,6 +222,85 @@ def cluster_randomized_ttest(
         ),
     )
     return result
+
+
+def complete_randomization_test(
+    data: pd.DataFrame,
+    outcome: str,
+    cluster: str,
+    treatment: str,
+    alpha: float = 0.05,
+    max_assignments: int = 100_000,
+) -> dict[str, Any]:
+    """Exact Fisher test for a completely randomized two-arm cluster experiment.
+
+    The test enumerates every assignment with the observed number of treated clusters and uses
+    the absolute difference in unweighted cluster means as its statistic. Its p-value tests the
+    sharp null that treatment has no effect on any cluster. It does not test only that the average
+    effect is zero, and it is not valid for blocked, paired, or rerandomized assignments.
+    """
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1")
+    if (
+        isinstance(max_assignments, bool)
+        or not isinstance(max_assignments, Integral)
+        or max_assignments < 1
+    ):
+        raise ValueError("max_assignments must be a positive integer")
+    columns = (outcome, cluster, treatment)
+    missing = [name for name in columns if name not in data.columns]
+    if missing:
+        raise ValueError(f"missing required columns: {missing}")
+    sample = data.loc[:, list(columns)].copy()
+    if sample.isna().any().any():
+        raise ValueError("outcome, cluster, and treatment values must not be missing")
+    numeric = pd.to_numeric(sample[outcome], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(numeric).all():
+        raise ValueError("outcome values must be finite numbers")
+    arms = sample.groupby(cluster, sort=False)[treatment].nunique()
+    if (arms != 1).any():
+        raise ValueError("each cluster must have exactly one treatment assignment")
+    sample[outcome] = numeric
+    means = sample.groupby([cluster, treatment], sort=False, as_index=False)[outcome].mean()
+    arm_labels = means[treatment].drop_duplicates().tolist()
+    if len(arm_labels) != 2:
+        raise ValueError("treatment must contain exactly two arms")
+    observed_control, observed_treatment = arm_labels
+    outcomes = means[outcome].to_numpy(dtype=float)
+    treatment_mask = means[treatment].eq(observed_treatment).to_numpy()
+    treated_count = int(treatment_mask.sum())
+    cluster_count = len(outcomes)
+    assignment_count = math.comb(cluster_count, treated_count)
+    if assignment_count > max_assignments:
+        raise ValueError(
+            f"exact test needs {assignment_count} assignments, above max_assignments={max_assignments}"
+        )
+    observed_diff = float(outcomes[treatment_mask].mean() - outcomes[~treatment_mask].mean())
+    total = float(outcomes.sum())
+    extreme = 0
+    for selected in combinations(range(cluster_count), treated_count):
+        treated_sum = float(outcomes[list(selected)].sum())
+        difference = treated_sum / treated_count - (total - treated_sum) / (
+            cluster_count - treated_count
+        )
+        if abs(difference) >= abs(observed_diff) - 1e-12:
+            extreme += 1
+    return {
+        "test": "exact Fisher randomization test",
+        "assignment_design": "complete randomization with fixed treated cluster count",
+        "null_hypothesis": "sharp null: zero treatment effect for every cluster",
+        "analysis_unit": "cluster",
+        "estimand_statistic": "unweighted difference in mean cluster outcomes",
+        "control_arm": observed_control,
+        "treatment_arm": observed_treatment,
+        "n_clusters": cluster_count,
+        "n_treated_clusters": treated_count,
+        "n_control_clusters": cluster_count - treated_count,
+        "assignments_enumerated": assignment_count,
+        "diff": observed_diff,
+        "p_value": extreme / assignment_count,
+        "alpha": alpha,
+    }
 
 
 def two_proportion_ztest(

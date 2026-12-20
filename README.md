@@ -119,10 +119,26 @@ people. The estimand is the unweighted mean cluster effect. Use a different meth
 is a person-weighted effect or when the design uses matched pairs or blocks. This function does not
 replace cluster-aware sample-size planning or randomization checks.
 
+For a small, completely randomized two-arm design, `complete_randomization_test` enumerates all
+assignments with the observed treated-cluster count. It reports an exact Fisher p-value for the
+sharp null of zero effect in every cluster. It does not test only a zero average effect and does
+not support blocked, paired, or rerandomized designs. It stops if the assignment count exceeds
+the configured enumeration limit.
+
 ```python
 from dsal.abtest.stats_tools import cluster_randomized_ttest
 
 result = cluster_randomized_ttest(
+    data, outcome="conversion", cluster="store_id", treatment="variant"
+)
+```
+
+Use exact randomization inference when the assignment mechanism supports it:
+
+```python
+from dsal.abtest.stats_tools import complete_randomization_test
+
+result = complete_randomization_test(
     data, outcome="conversion", cluster="store_id", treatment="variant"
 )
 ```

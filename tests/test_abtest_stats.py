@@ -72,6 +72,39 @@ def test_complete_randomization_test_enforces_enumeration_limit():
         complete_randomization_test(data, "outcome", "site", "arm", max_assignments=10)
 
 
+def test_complete_randomization_test_preserves_treated_counts_within_blocks():
+    data = pd.DataFrame(
+        {
+            "site": ["a1", "a2", "b1", "b2"],
+            "block": ["a", "a", "b", "b"],
+            "arm": ["control", "treatment", "control", "treatment"],
+            "outcome": [0.0, 1.0, 2.0, 4.0],
+        }
+    )
+
+    result = complete_randomization_test(data, "outcome", "site", "arm", block="block")
+
+    assert result["assignment_design"] == "blocked randomization with fixed treated count per block"
+    assert result["n_blocks"] == 2
+    assert result["assignments_enumerated"] == 4
+    assert result["diff"] == pytest.approx(1.5)
+    assert result["p_value"] == pytest.approx(0.5)
+
+
+def test_complete_randomization_test_rejects_clusters_crossing_blocks():
+    data = pd.DataFrame(
+        {
+            "site": ["a", "a", "b", "c"],
+            "block": ["x", "y", "x", "y"],
+            "arm": ["control", "control", "treatment", "treatment"],
+            "outcome": [0.0, 1.0, 2.0, 3.0],
+        }
+    )
+
+    with pytest.raises(ValueError, match="exactly one block"):
+        complete_randomization_test(data, "outcome", "site", "arm", block="block")
+
+
 @pytest.mark.parametrize(
     ("data", "message"),
     [

@@ -107,6 +107,62 @@ def welch_ttest(control: np.ndarray, treatment: np.ndarray, alpha: float = 0.05)
     }
 
 
+def cluster_randomized_ttest(
+    data: pd.DataFrame,
+    outcome: str,
+    cluster: str,
+    treatment: str,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Compare cluster means when each cluster was randomized as one unit.
+
+    The estimand is the difference between the unweighted mean outcome of treatment
+    clusters and control clusters. Clusters, not rows, are the independent observations.
+    This does not estimate a person-weighted effect for clusters of unequal size.
+    """
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1")
+    columns = (outcome, cluster, treatment)
+    missing = [name for name in columns if name not in data.columns]
+    if missing:
+        raise ValueError(f"missing required columns: {missing}")
+    sample = data.loc[:, list(columns)].copy()
+    if sample.isna().any().any():
+        raise ValueError("outcome, cluster, and treatment values must not be missing")
+    if not np.isfinite(pd.to_numeric(sample[outcome], errors="coerce")).all():
+        raise ValueError("outcome values must be finite numbers")
+    arms = sample.groupby(cluster, sort=False)[treatment].nunique()
+    if (arms != 1).any():
+        raise ValueError("each cluster must have exactly one treatment assignment")
+    if sample[treatment].nunique() != 2:
+        raise ValueError("treatment must contain exactly two arms")
+    sample[outcome] = pd.to_numeric(sample[outcome], errors="raise").astype(float)
+    cluster_means = sample.groupby([cluster, treatment], sort=False, as_index=False).agg(
+        cluster_mean=(outcome, "mean"), cluster_size=(outcome, "size")
+    )
+    control_arm, treatment_arm = cluster_means[treatment].drop_duplicates().tolist()
+    control = cluster_means.loc[cluster_means[treatment] == control_arm, "cluster_mean"].to_numpy()
+    treated = cluster_means.loc[
+        cluster_means[treatment] == treatment_arm, "cluster_mean"
+    ].to_numpy()
+    result = welch_ttest(control, treated, alpha)
+    result.update(
+        analysis_unit="cluster",
+        estimand="unweighted difference in mean cluster outcomes",
+        control_arm=control_arm,
+        treatment_arm=treatment_arm,
+        rows_control=int(sample[treatment].eq(control_arm).sum()),
+        rows_treatment=int(sample[treatment].eq(treatment_arm).sum()),
+        mean_cluster_size_control=float(
+            cluster_means.loc[cluster_means[treatment] == control_arm, "cluster_size"].mean()
+        ),
+        mean_cluster_size_treatment=float(
+            cluster_means.loc[cluster_means[treatment] == treatment_arm, "cluster_size"].mean()
+        ),
+    )
+    return result
+
+
 def two_proportion_ztest(
     successes_c: int, n_c: int, successes_t: int, n_t: int, alpha: float = 0.05
 ) -> dict[str, Any]:

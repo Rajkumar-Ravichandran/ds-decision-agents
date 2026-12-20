@@ -6,6 +6,7 @@ from statsmodels.stats.power import NormalIndPower
 from statsmodels.stats.proportion import confint_proportions_2indep, proportions_ztest
 
 from dsal.abtest import stats_tools as st
+from dsal.abtest.stats_tools import cluster_randomized_ttest
 
 
 def test_welch_matches_scipy():
@@ -18,6 +19,54 @@ def test_welch_matches_scipy():
     assert r["p_value"] == pytest.approx(ref.pvalue)
     assert (r["ci_low"], r["ci_high"]) == pytest.approx((ci.low, ci.high))
     assert r["relative_lift"] == pytest.approx(r["diff"] / c.mean())
+
+
+def test_cluster_randomized_ttest_uses_clusters_as_independent_units():
+    data = pd.DataFrame(
+        {
+            "site": ["c1"] * 3 + ["c2"] * 2 + ["t1"] * 4 + ["t2"] * 2,
+            "arm": ["control"] * 5 + ["treatment"] * 6,
+            "outcome": [0, 0, 3, 1, 1, 2, 2, 2, 2, 5, 5],
+        }
+    )
+
+    result = cluster_randomized_ttest(data, "outcome", "site", "arm")
+    reference = st.welch_ttest(np.array([1.0, 1.0]), np.array([2.0, 5.0]))
+
+    assert result["n_control"] == result["n_treatment"] == 2
+    assert result["rows_control"] == 5 and result["rows_treatment"] == 6
+    assert result["diff"] == pytest.approx(reference["diff"])
+    assert result["se"] == pytest.approx(reference["se"])
+    assert result["analysis_unit"] == "cluster"
+    assert result["estimand"] == "unweighted difference in mean cluster outcomes"
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (
+            pd.DataFrame({"site": ["a", "b"], "arm": ["control", "treatment"], "y": [1, 2]}),
+            "at least two",
+        ),
+        (
+            pd.DataFrame(
+                {
+                    "site": ["a", "a", "b", "c"],
+                    "arm": ["control", "treatment", "control", "treatment"],
+                    "y": [1, 2, 1, 2],
+                }
+            ),
+            "exactly one treatment assignment",
+        ),
+        (
+            pd.DataFrame({"site": ["a", "b", "c", "d"], "arm": ["control"] * 4, "y": [1] * 4}),
+            "exactly two arms",
+        ),
+    ],
+)
+def test_cluster_randomized_ttest_rejects_invalid_designs(data, message):
+    with pytest.raises(ValueError, match=message):
+        cluster_randomized_ttest(data, "y", "site", "arm")
 
 
 def test_welch_rejects_degenerate_and_invalid_samples():
@@ -141,7 +190,11 @@ def test_non_inferiority_rejects_invalid_inputs(control, treatment, kwargs, mess
 
 @pytest.mark.parametrize(
     ("tolerance", "tolerance_type", "message"),
-    [(-0.1, "relative", "tolerance"), (float("nan"), "absolute", "tolerance"), (0.1, "ratio", "tolerance_type")],
+    [
+        (-0.1, "relative", "tolerance"),
+        (float("nan"), "absolute", "tolerance"),
+        (0.1, "ratio", "tolerance_type"),
+    ],
 )
 def test_guardrail_rejects_invalid_tolerance(tolerance, tolerance_type, message):
     sample = np.array([1.0, 2.0, 3.0])

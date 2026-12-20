@@ -86,6 +86,23 @@ timing only in the data dictionary, and add tools (`instrument_diagnostics`, `st
 schemas are unchanged, and a test pins a hash of them. Baselines on the hard tier: `adjust_all` 5.0% (2/40),
 `design_rules` 10.0% (4/40); running the intended approach through the tools scores 40/40.
 
+### Cluster-randomized experiments
+
+`dsal.abtest.stats_tools.cluster_randomized_ttest` analyzes row-level outcomes when assignment
+happens by site, classroom, region, or another cluster. It aggregates outcomes within each cluster,
+then compares cluster means with Welch's t-test. The reported sample sizes count clusters, not
+people. The estimand is the unweighted mean cluster effect. Use a different method when the target
+is a person-weighted effect or when the design uses matched pairs or blocks. This function does not
+replace cluster-aware sample-size planning or randomization checks.
+
+```python
+from dsal.abtest.stats_tools import cluster_randomized_ttest
+
+result = cluster_randomized_ttest(
+    data, outcome="conversion", cluster="store_id", treatment="variant"
+)
+```
+
 ## Layout
 
 ```

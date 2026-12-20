@@ -26,6 +26,7 @@ from dsal.abtest.agent import AgentRun, rules_policy, run_agent, score_decision
 from dsal.abtest.simulator import ScenarioSpec, build_scenario, make_specs
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
+from dsal.provenance import source_fingerprint
 from dsal.run_paths import (
     RUN_FILES,
     run_directory,
@@ -112,6 +113,7 @@ def run_abtest_eval(
         "python_version": platform.python_version(),
         "litellm_version": version("litellm"),
         "model_revision": os.environ.get("DSAL_MODEL_REVISION"),
+        "source_fingerprint": source_fingerprint(),
     }
     validate_resume_config(
         artifact_paths["config.json"],

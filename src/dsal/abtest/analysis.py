@@ -39,7 +39,9 @@ def srm_report(sc: Scenario) -> dict[str, Any]:
     by_segment: dict[str, Any] = {}
     for seg in b.segments:
         planned = (b.allocation_by_segment or {}).get(seg, {})
-        for level, g in sc.users.groupby(seg, sort=True):
+        # Missing segment values are a real population slice. Excluding them can hide
+        # an allocation failure, so include them in both the planned and observed checks.
+        for level, g in sc.users.groupby(seg, sort=True, dropna=False):
             share = planned.get(str(level), b.treatment_share)
             nt = int((g["variant"] == "treatment").sum())
             r = st.srm_test([len(g) - nt, nt], [1 - share, share])

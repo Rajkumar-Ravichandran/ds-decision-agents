@@ -36,11 +36,35 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 | `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
 | `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
 | `decide practice-causal [--tier standard|hard] [--rounds 5]` | Interactive causal cases; call local tools, submit a conclusion, and receive deterministic scoring without a model or API key |
+| `decide memory-calibration --input FILE [--out FILE]` | Score before/after belief confidence with Brier, log loss, ECE, expected update direction, and case-cluster bootstrap intervals |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
 | `decide report [RUN...]` | Markdown tables of runs ([docs/results/day2.md](docs/results/day2.md)) |
 
 Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
 `summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.
+The run config includes a SHA-256 source fingerprint for the working-tree Python package,
+dependency lockfile, and adjacent editable `ds-agent-core` source when available. This lets you
+check whether two runs used the same local code. It does not identify remote model weights or
+provider-side changes. A run cannot resume after its source fingerprint changes. Older runs with
+no fingerprint need a new run name so that results from unknown code versions are not combined.
+
+## Agent memory confidence evaluation
+
+[Hindsight](https://github.com/hindsightai/hindsight) makes evolving belief confidence an explicit
+part of agent memory. This offline evaluator scores whether those supplied probabilities match
+labelled truth and whether they change in the expected direction after evidence. It reports proper
+scores, fixed-bin calibration error, and case-cluster bootstrap intervals. It does not run or verify
+a live memory system, and it does not decide whether evidence supports a claim. See the [input
+schema, metrics, study design, and limits](docs/memory-confidence-evaluation.md).
+
+```bash
+uv run decide memory-calibration \
+  --input examples/memory-confidence-eval.jsonl \
+  --bootstrap-replicates 1000 --seed 20261220 \
+  --out output/memory-confidence.json
+```
+
+The included rows are synthetic CLI examples. They are not product results.
 
 ## Baselines (no LLM)
 
@@ -101,6 +125,36 @@ from dsal.abtest.stats_tools import cluster_randomized_ttest
 result = cluster_randomized_ttest(
     data, outcome="conversion", cluster="store_id", treatment="variant"
 )
+```
+
+
+The hard tier also provides `aipw`, a five-fold, stratified cross-fitted augmented inverse-propensity
+weighted ATE estimator. It fits a logistic propensity model and separate linear outcome models by
+treatment arm, then uses the augmented score for the estimate and influence-function interval. This
+uses the orthogonal-score and cross-fitting approach described in [double/debiased machine learning
+for treatment effects](https://doi.org/10.1257/aer.p20171038). Under unconfoundedness and adequate
+overlap, it is consistent if the propensity model is correct or both outcome models are correct.
+Cross-fitting prevents each row from fitting the nuisance predictions used for its own score. It
+does not address unmeasured confounding, poor overlap, or misspecification of both model types. The
+default propensity clip can invalidate the correct-propensity condition when it truncates true
+scores, so inspect `share_clipped_propensity` in the tool diagnostics. The two simulated cases had
+no clipped predictions. The current implementation uses linear nuisance models. Tests
+cover recovery when either one of the two model types is misspecified. No benchmark performance result
+is claimed for an LLM using this tool. The [reproducible 100-replicate simulation](docs/evaluations/aipw-crossfit-20261217/aipw-simulation.md)
+shows 96% interval coverage and RMSE 0.048 for AIPW when the outcome model is correct and the
+propensity model is misspecified. When the propensity model is correct and the outcome model is
+misspecified, AIPW coverage is 95% with RMSE 0.343, while IPW coverage is 96% with RMSE 0.271.
+This illustrates that AIPW can retain coverage under the tested misspecification, but it does not
+always reduce error versus a correctly specified single nuisance model. The Wilson intervals are
+wide at 100 repetitions, and these simulated results do not establish performance on real data.
+
+Reproduce the simulation after setup:
+
+```bash
+uv run python experiments/evaluate_aipw_doubly_robust.py \
+  --replicates 100 --n 2000 --seed 20261217 \
+  --out docs/evaluations/aipw-crossfit-20261217
+```
 ```
 
 ## Layout

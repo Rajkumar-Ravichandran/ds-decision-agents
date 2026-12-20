@@ -76,6 +76,17 @@ def _numeric(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     return out
 
 
+def _validate_covariates(covariates: list[str], forbidden: set[str]) -> None:
+    """Reject malformed covariate lists and variables that would leak model inputs."""
+    if any(not isinstance(column, str) or not column.strip() for column in covariates):
+        raise ValueError("Covariate names must be non-empty strings")
+    if len(covariates) != len(set(covariates)):
+        raise ValueError("Covariates must not contain duplicates")
+    overlap = sorted(set(covariates) & forbidden)
+    if overlap:
+        raise ValueError(f"Covariates must not include model variables: {overlap}")
+
+
 def _binary(df: pd.DataFrame, col: str) -> np.ndarray:
     t = _numeric(df, [col])[col].to_numpy()
     if t.size == 0:
@@ -118,6 +129,7 @@ def regression_adjustment(
     df: pd.DataFrame, treatment: str, outcome: str, covariates: list[str]
 ) -> Estimate:
     """OLS of outcome on treatment and covariates with HC1 robust standard errors."""
+    _validate_covariates(covariates, {treatment, outcome})
     _binary(df, treatment)
     X = sm.add_constant(_numeric(df, [treatment, *covariates]), has_constant="add")
     y = _numeric(df, [outcome])[outcome]
@@ -136,6 +148,7 @@ def regression_adjustment(
 
 
 def propensity_scores(df: pd.DataFrame, treatment: str, covariates: list[str]) -> np.ndarray:
+    _validate_covariates(covariates, {treatment})
     t = _binary(df, treatment)
     if not covariates:
         return np.full(len(t), t.mean())
@@ -177,6 +190,7 @@ def balance(
     df: pd.DataFrame, treatment: str, covariates: list[str], weights: np.ndarray | None = None
 ) -> dict[str, float | None]:
     """Weighted-mean difference scaled by pooled weighted sample SD; undefined values are None."""
+    _validate_covariates(covariates, {treatment})
     t = _binary(df, treatment)
     w = np.ones(len(t)) if weights is None else np.asarray(weights, dtype=float)
     if w.shape != t.shape or not np.isfinite(w).all() or (w < 0).any() or not (w > 0).any():
@@ -204,7 +218,8 @@ def overlap(
     """Propensity distribution by group, effective sample sizes, and balance before/after IPW."""
     clip = _validate_clip(clip)
     t = _binary(df, treatment)
-    e = np.clip(propensity_scores(df, treatment, covariates), clip, 1 - clip)
+    raw_e = propensity_scores(df, treatment, covariates)
+    e = np.clip(raw_e, clip, 1 - clip)
     w = np.where(t == 1, 1 / e, 1 / (1 - e))
 
     def ess(v: np.ndarray) -> float:
@@ -224,7 +239,7 @@ def overlap(
     return {
         "propensity_treated": quantiles(e[t == 1]),
         "propensity_control": quantiles(e[t == 0]),
-        "share_extreme_propensity": float(((e < 0.05) | (e > 0.95)).mean()),
+        "share_extreme_propensity": float(((raw_e < 0.05) | (raw_e > 0.95)).mean()),
         "ess_treated": ess(w[t == 1]),
         "ess_control": ess(w[t == 0]),
         "max_weight": float(w.max()),
@@ -269,6 +284,119 @@ def ipw(
             "weight_cv": diag["weight_cv"],
             "max_abs_smd_before": diag["max_abs_smd_before"],
             "max_abs_smd_after": diag["max_abs_smd_after"],
+        },
+    )
+
+
+def cross_fitted_aipw(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    covariates: list[str],
+    folds: int = 5,
+    seed: int = 0,
+    clip: float = 0.01,
+) -> Estimate:
+    """Cross-fitted AIPW ATE with logistic propensity and arm-specific linear outcome models.
+
+    The influence-function standard error is appropriate for iid rows under unconfoundedness,
+    overlap, and correct specification of either the propensity or both outcome regressions.
+    Cross-fitting prevents each row from training the nuisance predictions used in its own score.
+    This parametric implementation does not make misspecified models correct. Propensity clipping
+    can introduce bias when it truncates true propensities, so the clipped share is reported.
+    """
+    clip = _validate_clip(clip)
+    if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
+        raise ValueError("folds must be an integer of at least 2")
+    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+
+    t = _binary(df, treatment)
+    y = _numeric(df, [outcome])[outcome].to_numpy()
+    x = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(t), 0))
+    arm_counts = np.bincount(t.astype(int), minlength=2)
+    if (arm_counts < folds).any():
+        raise ValueError("Each treatment group needs at least one observation per fold")
+
+    rng = np.random.default_rng(seed)
+    fold_id = np.empty(len(t), dtype=int)
+    for arm in (0, 1):
+        indices = rng.permutation(np.flatnonzero(t == arm))
+        fold_id[indices] = np.arange(len(indices)) % folds
+
+    design = np.column_stack((np.ones(len(t)), x))
+    raw_e = np.empty(len(t), dtype=float)
+    mu0 = np.empty(len(t), dtype=float)
+    mu1 = np.empty(len(t), dtype=float)
+    for fold in range(folds):
+        train = fold_id != fold
+        test = ~train
+        train_counts = np.bincount(t[train].astype(int), minlength=2)
+        if (train_counts < x.shape[1] + 2).any():
+            raise ValueError(
+                "Each fold needs at least covariates + 2 training observations "
+                "in each treatment group"
+            )
+        if x.shape[1]:
+            propensity = sm.Logit(t[train], design[train]).fit(disp=0, maxiter=200)
+            if not propensity.mle_retvals.get("converged", False):
+                raise RuntimeError("Cross-fitted logistic propensity model did not converge")
+            raw_e[test] = propensity.predict(design[test])
+        else:
+            raw_e[test] = t[train].mean()
+        for arm, predictions in ((0, mu0), (1, mu1)):
+            arm_train = train & (t == arm)
+            coefficients, _, rank, _ = np.linalg.lstsq(
+                design[arm_train], y[arm_train], rcond=None
+            )
+            if rank < design.shape[1]:
+                raise ValueError("Cross-fitted outcome model design is rank deficient")
+            predictions[test] = design[test] @ coefficients
+
+    if not np.isfinite(raw_e).all() or (raw_e < 0).any() or (raw_e > 1).any():
+        raise ValueError("Cross-fitted propensity predictions must be finite probabilities")
+    if not np.isfinite(mu0).all() or not np.isfinite(mu1).all():
+        raise ValueError("Cross-fitted outcome predictions must be finite")
+
+    e = np.clip(raw_e, clip, 1 - clip)
+    scores = mu1 - mu0 + t * (y - mu1) / e - (1 - t) * (y - mu0) / (1 - e)
+    if not np.isfinite(scores).all():
+        raise ValueError("Cross-fitted AIPW scores must be finite")
+    estimate = float(scores.mean())
+    se = float(scores.std(ddof=1) / np.sqrt(len(scores)))
+    lo, hi = _interval(estimate, se)
+    weights = np.where(t == 1, 1 / e, 1 / (1 - e))
+    before = balance(df, treatment, covariates)
+    after = balance(df, treatment, covariates, weights)
+
+    def effective_sample_size(values: np.ndarray) -> float:
+        return float(values.sum() ** 2 / np.square(values).sum())
+
+    def max_abs_smd(values: dict[str, float | None]) -> float | None:
+        if any(value is None for value in values.values()):
+            return None
+        return max((abs(value) for value in values.values() if value is not None), default=0.0)
+
+    return Estimate(
+        "aipw",
+        estimate,
+        se,
+        lo,
+        hi,
+        len(y),
+        {
+            "covariates": list(covariates),
+            "folds": folds,
+            "seed": int(seed),
+            "propensity_model": "logistic regression",
+            "outcome_model": "separate linear regression by treatment arm",
+            "share_extreme_propensity": float(((raw_e < 0.05) | (raw_e > 0.95)).mean()),
+            "share_clipped_propensity": float(((raw_e < clip) | (raw_e > 1 - clip)).mean()),
+            "ess_treated": effective_sample_size(weights[t == 1]),
+            "ess_control": effective_sample_size(weights[t == 0]),
+            "max_weight": float(weights.max()),
+            "max_abs_smd_before": max_abs_smd(before),
+            "max_abs_smd_after": max_abs_smd(after),
         },
     )
 
@@ -449,6 +577,7 @@ def first_stage(
     df: pd.DataFrame, treatment: str, instrument: str, covariates: list[str]
 ) -> dict[str, Any]:
     """Treatment on instrument and covariates; F is the HC1-robust Wald F for the instrument."""
+    _validate_covariates(covariates, {treatment, instrument})
     X = sm.add_constant(_numeric(df, [instrument, *covariates]), has_constant="add")
     t = _numeric(df, [treatment])[treatment]
     res = sm.OLS(t, X).fit(cov_type="HC1")
@@ -469,6 +598,7 @@ def two_sls(
     df: pd.DataFrame, treatment: str, outcome: str, instrument: str, covariates: list[str]
 ) -> Estimate:
     """Just-identified 2SLS with HC1 robust standard errors."""
+    _validate_covariates(covariates, {treatment, outcome, instrument})
     if instrument in (treatment, outcome) or instrument in covariates:
         raise ValueError("The instrument must differ from treatment, outcome, and covariates")
     W = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(df), 0))

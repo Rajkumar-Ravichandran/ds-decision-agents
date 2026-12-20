@@ -22,6 +22,7 @@ import numpy as np
 
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
+from dsal.provenance import source_fingerprint
 from dsal.rca.agent import RCAResult, baseline_report, investigate
 from dsal.rca.baselines import multi_cause_report
 from dsal.rca.scenarios import Scenario, Truth, build_scenarios
@@ -144,13 +145,14 @@ def run_rca_eval(
     run_dir = run_directory(runs_dir or RUNS_DIR, name)
     run_dir.mkdir(parents=True, exist_ok=True)
     artifact_paths = {filename: run_file(run_dir, filename) for filename in RUN_FILES}
+    config = {**asdict(cfg), "source_fingerprint": source_fingerprint()}
     validate_resume_config(
         artifact_paths["config.json"],
         artifact_paths["events.jsonl"],
         artifact_paths["results.jsonl"],
-        asdict(cfg),
+        config,
     )
-    artifact_paths["config.json"].write_text(json.dumps(asdict(cfg), indent=2))
+    artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
     log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["item_id"], r["seed"]) for r in read_results(run_dir)}
     write_lock = threading.Lock()

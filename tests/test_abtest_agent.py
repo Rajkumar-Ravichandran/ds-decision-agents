@@ -144,6 +144,7 @@ def test_eval_run_writes_run_dir(tmp_path):
     assert summary["accuracy"] == 0.5 and summary["false_ship_rate"] == 1.0
     assert summary["rules_baseline_accuracy"] == 1.0 and summary["gate_refusals"] == 2
     config = json.loads((run_dir / "config.json").read_text())
+    assert len(config["source_fingerprint"]) == 64
     assert config["prompt_style"] == "unprescribed"
     assert config["scenario_seed"] == 17
     assert {row["prompt_style"] for row in rows} == {"unprescribed"}

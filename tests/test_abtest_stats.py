@@ -129,12 +129,76 @@ def test_srm_matches_chisquare():
     assert st.srm_test([3000, 1000], [0.75, 0.25])["chi2"] == pytest.approx(0.0)
 
 
+@pytest.mark.parametrize(
+    ("observed", "shares", "message"),
+    [
+        ([1.5, 2], [0.5, 0.5], "non-negative integers"),
+        ([True, 2], [0.5, 0.5], "non-negative integers"),
+        ([-1, 2], [0.5, 0.5], "non-negative integers"),
+        ([0, 0], [0.5, 0.5], "positive total"),
+        ([2], [1.0], "length of at least two"),
+        ([2, 3], [1.0], "length of at least two"),
+        ([2, 3], [0.5, 0.0], "finite positive numbers"),
+        ([2, 3], [0.5, float("nan")], "finite positive numbers"),
+        ([2, 3], [0.5, float("inf")], "finite positive numbers"),
+        ([2, 3], [True, 1.0], "finite positive numbers"),
+        ([2, 3], [10**4000, 1.0], "finite positive numbers"),
+    ],
+)
+def test_srm_rejects_invalid_counts_and_shares(observed, shares, message):
+    with pytest.raises(ValueError, match=message):
+        st.srm_test(observed, shares)
+
+
 def test_sample_size_and_power_agree_with_statsmodels():
     r = st.required_sample_size(baseline_mean=30, sd=15, mde_relative=0.03, alpha=0.05, power=0.8)
     ref = NormalIndPower().solve_power(effect_size=0.9 / 15, alpha=0.05, power=0.8)
     assert abs(r["n_per_arm"] - ref) <= 1
     assert st.achieved_power(r["n_per_arm"], 30, 15, 0.03, 0.05) == pytest.approx(0.8, abs=0.005)
     assert st.achieved_power(100, 30, 15, 0.03) < 0.1
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"baseline_mean": 0, "sd": 2, "mde_relative": 0.1}, "baseline_mean"),
+        ({"baseline_mean": 10, "sd": 0, "mde_relative": 0.1}, "sd"),
+        ({"baseline_mean": 10, "sd": 2, "mde_relative": 0}, "mde_relative"),
+        ({"baseline_mean": 10, "sd": 2, "mde_relative": 0.1, "alpha": 1}, "alpha"),
+        ({"baseline_mean": 10, "sd": 2, "mde_relative": 0.1, "power": 1}, "power"),
+        ({"baseline_mean": 10, "sd": 2, "mde_relative": float("nan")}, "mde_relative"),
+        ({"baseline_mean": 10, "sd": True, "mde_relative": 0.1}, "sd"),
+        ({"baseline_mean": 10**4000, "sd": 2, "mde_relative": 0.1}, "baseline_mean"),
+    ],
+)
+def test_sample_size_rejects_invalid_design_inputs(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        st.required_sample_size(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("baseline_mean", "sd", "mde_relative", "message"),
+    [
+        (1e308, 2, 2, "absolute effect size"),
+        (30, 1e308, 0.1, "numeric range"),
+        (1e-308, 2, 1e-308, "absolute effect size"),
+    ],
+)
+def test_sample_size_rejects_overflow_and_underflow(baseline_mean, sd, mde_relative, message):
+    with pytest.raises(ValueError, match=message):
+        st.required_sample_size(baseline_mean, sd, mde_relative)
+
+
+def test_sample_size_is_at_least_two_per_arm():
+    result = st.required_sample_size(30, 1e-100, 0.1)
+
+    assert result["n_per_arm"] == 2
+
+
+@pytest.mark.parametrize("sample_size", [True, 1, 2.5, 0])
+def test_achieved_power_rejects_invalid_sample_size(sample_size):
+    with pytest.raises(ValueError, match="n_per_arm"):
+        st.achieved_power(sample_size, 30, 15, 0.03)
 
 
 def test_cuped_reduces_variance_and_stays_unbiased():
@@ -181,6 +245,7 @@ def test_non_inferiority_and_guardrail_margin():
         ([1.0, 2.0], [1.0, 2.0], {"alpha": 1.0}, "alpha"),
         ([0.0, 1.0], [0.0, 2.0], {"binary": True}, "zero or one"),
         ([1.0, 2.0], [1.0, 2.0], {"margin": -0.1}, "margin"),
+        ([1.0, 2.0], [1.0, 2.0], {"margin": 10**4000}, "margin"),
     ],
 )
 def test_non_inferiority_rejects_invalid_inputs(control, treatment, kwargs, message):
@@ -193,6 +258,7 @@ def test_non_inferiority_rejects_invalid_inputs(control, treatment, kwargs, mess
     [
         (-0.1, "relative", "tolerance"),
         (float("nan"), "absolute", "tolerance"),
+        (10**4000, "absolute", "tolerance"),
         (0.1, "ratio", "tolerance_type"),
     ],
 )

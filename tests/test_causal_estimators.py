@@ -61,6 +61,49 @@ def test_ipw_recovers_effect_and_improves_balance(cross):
     assert diagnostics["weight_cv"] == pytest.approx(0.0)
 
 
+@pytest.mark.parametrize(
+    ("call", "invalid_covariates"),
+    [
+        (lambda df, covariates: E.regression_adjustment(df, "t", "y", covariates), ["t"]),
+        (lambda df, covariates: E.regression_adjustment(df, "t", "y", covariates), ["y"]),
+        (lambda df, covariates: E.propensity_scores(df, "t", covariates), ["t"]),
+        (lambda df, covariates: E.balance(df, "t", covariates), ["t"]),
+        (lambda df, covariates: E.first_stage(df, "t", "z", covariates), ["t"]),
+        (lambda df, covariates: E.first_stage(df, "t", "z", covariates), ["z"]),
+        (lambda df, covariates: E.two_sls(df, "t", "y", "z", covariates), ["t"]),
+        (lambda df, covariates: E.two_sls(df, "t", "y", "z", covariates), ["y"]),
+        (lambda df, covariates: E.two_sls(df, "t", "y", "z", covariates), ["z"]),
+    ],
+)
+def test_estimators_reject_covariate_leakage(cross, call, invalid_covariates):
+    df = cross.assign(z=np.arange(len(cross)) % 2)
+
+    with pytest.raises(ValueError, match="Covariates must not include model variables"):
+        call(df, invalid_covariates)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda df, covariates: E.regression_adjustment(df, "t", "y", covariates),
+        lambda df, covariates: E.propensity_scores(df, "t", covariates),
+        lambda df, covariates: E.balance(df, "t", covariates),
+        lambda df, covariates: E.first_stage(df, "t", "z", covariates),
+        lambda df, covariates: E.two_sls(df, "t", "y", "z", covariates),
+    ],
+)
+def test_estimators_reject_duplicate_covariates(cross, call):
+    df = cross.assign(z=np.arange(len(cross)) % 2)
+
+    with pytest.raises(ValueError, match="Covariates must not contain duplicates"):
+        call(df, ["x", "x"])
+
+
+def test_estimators_reject_empty_covariate_names(cross):
+    with pytest.raises(ValueError, match="Covariate names must be non-empty strings"):
+        E.propensity_scores(cross, "t", [""])
+
+
 def test_cross_fitted_aipw_recovers_effect_and_is_reproducible():
     rng = np.random.default_rng(210)
     n = 3000

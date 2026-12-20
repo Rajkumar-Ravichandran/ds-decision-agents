@@ -20,6 +20,15 @@ def _z(q: float) -> float:
     return float(stats.norm.ppf(q))
 
 
+def _is_finite_real(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def required_sample_size(
     baseline_mean: float, sd: float, mde_relative: float, alpha: float = 0.05, power: float = 0.8
 ) -> dict[str, Any]:
@@ -68,7 +77,7 @@ def _validate_design_inputs(
         "power": power,
     }
     for name, value in values.items():
-        if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+        if not _is_finite_real(value):
             raise ValueError(f"{name} must be a finite number")
     if baseline_mean == 0:
         raise ValueError("baseline_mean must not be zero for a relative effect size")
@@ -87,13 +96,15 @@ def srm_test(observed: list[int], expected_shares: list[float]) -> dict[str, Any
     if not isinstance(observed, (list, tuple)) or not isinstance(expected_shares, (list, tuple)):
         raise ValueError("observed counts and expected shares must be lists or tuples")
     if len(observed) < 2 or len(observed) != len(expected_shares):
-        raise ValueError("observed counts and expected shares must have the same length of at least two")
-    if any(isinstance(value, bool) or not isinstance(value, Integral) or value < 0 for value in observed):
-        raise ValueError("observed counts must be non-negative integers")
+        raise ValueError(
+            "observed counts and expected shares must have the same length of at least two"
+        )
     if any(
-        isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value) or value <= 0
-        for value in expected_shares
+        isinstance(value, bool) or not isinstance(value, Integral) or value < 0
+        for value in observed
     ):
+        raise ValueError("observed counts must be non-negative integers")
+    if any(not _is_finite_real(value) or value <= 0 for value in expected_shares):
         raise ValueError("expected shares must be finite positive numbers")
     obs = np.asarray(observed, dtype=float)
     shares = np.asarray(expected_shares, dtype=float)
@@ -250,7 +261,7 @@ def non_inferiority(
     c, t = np.asarray(control, float), np.asarray(treatment, float)
     if not 0 < alpha < 1:
         raise ValueError("alpha must be between 0 and 1")
-    if not math.isfinite(margin) or margin < 0:
+    if not _is_finite_real(margin) or margin < 0:
         raise ValueError("margin must be finite and non-negative")
     if c.ndim != 1 or t.ndim != 1:
         raise ValueError("control and treatment samples must be one-dimensional")
@@ -292,7 +303,7 @@ def guardrail_check(
     """Non-inferiority with the margin given as a tolerance (relative to control, or absolute)."""
     if tolerance_type not in ("relative", "absolute"):
         raise ValueError("tolerance_type must be 'relative' or 'absolute'")
-    if not math.isfinite(tolerance) or tolerance < 0:
+    if not _is_finite_real(tolerance) or tolerance < 0:
         raise ValueError("tolerance must be finite and non-negative")
     base = float(np.mean(control))
     margin = tolerance * abs(base) if tolerance_type == "relative" else tolerance

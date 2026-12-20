@@ -93,6 +93,7 @@ def test_srm_matches_chisquare():
         ([2, 3], [0.5, float("nan")], "finite positive numbers"),
         ([2, 3], [0.5, float("inf")], "finite positive numbers"),
         ([2, 3], [True, 1.0], "finite positive numbers"),
+        ([2, 3], [10**4000, 1.0], "finite positive numbers"),
     ],
 )
 def test_srm_rejects_invalid_counts_and_shares(observed, shares, message):
@@ -118,6 +119,7 @@ def test_sample_size_and_power_agree_with_statsmodels():
         ({"baseline_mean": 10, "sd": 2, "mde_relative": 0.1, "power": 1}, "power"),
         ({"baseline_mean": 10, "sd": 2, "mde_relative": float("nan")}, "mde_relative"),
         ({"baseline_mean": 10, "sd": True, "mde_relative": 0.1}, "sd"),
+        ({"baseline_mean": 10**4000, "sd": 2, "mde_relative": 0.1}, "baseline_mean"),
     ],
 )
 def test_sample_size_rejects_invalid_design_inputs(kwargs, message):
@@ -133,9 +135,7 @@ def test_sample_size_rejects_invalid_design_inputs(kwargs, message):
         (1e-308, 2, 1e-308, "absolute effect size"),
     ],
 )
-def test_sample_size_rejects_overflow_and_underflow(
-    baseline_mean, sd, mde_relative, message
-):
+def test_sample_size_rejects_overflow_and_underflow(baseline_mean, sd, mde_relative, message):
     with pytest.raises(ValueError, match=message):
         st.required_sample_size(baseline_mean, sd, mde_relative)
 
@@ -196,6 +196,7 @@ def test_non_inferiority_and_guardrail_margin():
         ([1.0, 2.0], [1.0, 2.0], {"alpha": 1.0}, "alpha"),
         ([0.0, 1.0], [0.0, 2.0], {"binary": True}, "zero or one"),
         ([1.0, 2.0], [1.0, 2.0], {"margin": -0.1}, "margin"),
+        ([1.0, 2.0], [1.0, 2.0], {"margin": 10**4000}, "margin"),
     ],
 )
 def test_non_inferiority_rejects_invalid_inputs(control, treatment, kwargs, message):
@@ -205,7 +206,12 @@ def test_non_inferiority_rejects_invalid_inputs(control, treatment, kwargs, mess
 
 @pytest.mark.parametrize(
     ("tolerance", "tolerance_type", "message"),
-    [(-0.1, "relative", "tolerance"), (float("nan"), "absolute", "tolerance"), (0.1, "ratio", "tolerance_type")],
+    [
+        (-0.1, "relative", "tolerance"),
+        (float("nan"), "absolute", "tolerance"),
+        (10**4000, "absolute", "tolerance"),
+        (0.1, "ratio", "tolerance_type"),
+    ],
 )
 def test_guardrail_rejects_invalid_tolerance(tolerance, tolerance_type, message):
     sample = np.array([1.0, 2.0, 3.0])

@@ -26,9 +26,18 @@ def required_sample_size(
     """Users per arm for a two-sided two-sample test of means (normal approximation)."""
     _validate_design_inputs(baseline_mean, sd, mde_relative, alpha, power)
     delta = abs(baseline_mean * mde_relative)
-    n = 2 * (_z(1 - alpha / 2) + _z(power)) ** 2 * sd**2 / delta**2
+    if not math.isfinite(delta) or delta == 0:
+        raise ValueError("absolute effect size must be finite and non-zero")
+    z_sum = _z(1 - alpha / 2) + _z(power)
+    try:
+        standardized_effect = z_sum * (sd / delta)
+        n = 2 * standardized_effect**2
+    except OverflowError as error:
+        raise ValueError("required sample size is outside the numeric range") from error
+    if not math.isfinite(n):
+        raise ValueError("required sample size is outside the numeric range")
     return {
-        "n_per_arm": math.ceil(n),
+        "n_per_arm": max(2, math.ceil(n)),
         "delta_absolute": delta,
         "mde_relative": mde_relative,
         "sd": sd,

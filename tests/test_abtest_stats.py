@@ -125,6 +125,27 @@ def test_sample_size_rejects_invalid_design_inputs(kwargs, message):
         st.required_sample_size(**kwargs)
 
 
+@pytest.mark.parametrize(
+    ("baseline_mean", "sd", "mde_relative", "message"),
+    [
+        (1e308, 2, 2, "absolute effect size"),
+        (30, 1e308, 0.1, "numeric range"),
+        (1e-308, 2, 1e-308, "absolute effect size"),
+    ],
+)
+def test_sample_size_rejects_overflow_and_underflow(
+    baseline_mean, sd, mde_relative, message
+):
+    with pytest.raises(ValueError, match=message):
+        st.required_sample_size(baseline_mean, sd, mde_relative)
+
+
+def test_sample_size_is_at_least_two_per_arm():
+    result = st.required_sample_size(30, 1e-100, 0.1)
+
+    assert result["n_per_arm"] == 2
+
+
 @pytest.mark.parametrize("sample_size", [True, 1, 2.5, 0])
 def test_achieved_power_rejects_invalid_sample_size(sample_size):
     with pytest.raises(ValueError, match="n_per_arm"):

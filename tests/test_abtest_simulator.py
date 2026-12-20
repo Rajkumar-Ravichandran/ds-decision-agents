@@ -74,6 +74,31 @@ def test_srm_still_detects_a_broken_stratum_allocation():
     assert report["min_p_value"] < an.SRM_ALPHA
 
 
+def test_srm_includes_missing_segment_values():
+    users = pd.DataFrame(
+        {
+            "variant": ["treatment"] * 90
+            + ["control"] * 10
+            + ["control"] * 500
+            + ["treatment"] * 500,
+            "cohort": [None] * 100 + ["known"] * 1000,
+        }
+    )
+    brief = SimpleNamespace(
+        treatment_share=0.5,
+        segments=["cohort"],
+        allocation_by_segment={"cohort": {"known": 0.5}},
+    )
+    report = an.srm_report(SimpleNamespace(brief=brief, users=users))
+
+    missing = report["by_segment"]["cohort=nan"]
+    assert missing["n"] == 100
+    assert missing["planned_treatment_share"] == pytest.approx(0.5)
+    assert missing["observed_treatment_share"] == pytest.approx(0.9)
+    assert missing["p_value"] < an.SRM_ALPHA
+    assert report["min_p_value"] < an.SRM_ALPHA
+
+
 def test_clean_win_is_significant_and_clean_null_is_not(scenarios):
     assert an.primary_report(scenarios["clean_win"], "welch")["ci_low"] > 0
     assert an.primary_report(scenarios["clean_loss"], "cuped")["ci_high"] < 0

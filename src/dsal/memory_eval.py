@@ -28,7 +28,8 @@ def _read_memory_prediction_bytes(path: str | Path) -> bytes:
     source = Path(path).expanduser()
     if source.is_symlink() or not source.is_file():
         raise ValueError("memory prediction input must be a regular file, not a symlink")
-    content = source.read_bytes()
+    with source.open("rb") as stream:
+        content = stream.read(_MAX_INPUT_BYTES + 1)
     if len(content) > _MAX_INPUT_BYTES:
         raise ValueError("memory prediction input is above the 64 MiB limit")
     return content

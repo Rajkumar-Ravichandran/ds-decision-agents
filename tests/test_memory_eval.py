@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import math
 
 import pytest
 from typer.testing import CliRunner
 
+from dsal import memory_eval
 from dsal.decide_cli import app
 from dsal.memory_eval import evaluate_memory_file, evaluate_memory_predictions
 
@@ -197,3 +199,24 @@ def test_cli_writes_machine_readable_report(tmp_path):
 def test_rejects_invalid_evaluation_configuration(kwargs):
     with pytest.raises(ValueError):
         evaluate_memory_predictions([_row("case")], **kwargs)
+
+
+def test_memory_prediction_file_read_stops_at_size_limit(tmp_path, monkeypatch):
+    path = tmp_path / "oversized.jsonl"
+    path.write_bytes(b"placeholder")
+    reads = []
+
+    class RecordingReader(io.BytesIO):
+        def read(self, size=-1):
+            reads.append(size)
+            return super().read(size)
+
+    monkeypatch.setattr(memory_eval, "_MAX_INPUT_BYTES", 8)
+    monkeypatch.setattr(
+        memory_eval.Path, "open", lambda *_args, **_kwargs: RecordingReader(b"x" * 9)
+    )
+
+    with pytest.raises(ValueError, match="above the 64 MiB limit"):
+        memory_eval._read_memory_prediction_bytes(path)
+
+    assert reads == [9]

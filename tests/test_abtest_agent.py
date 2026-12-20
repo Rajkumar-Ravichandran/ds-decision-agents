@@ -144,6 +144,7 @@ def test_eval_run_writes_run_dir(tmp_path):
     assert summary["accuracy"] == 0.5 and summary["false_ship_rate"] == 1.0
     assert summary["rules_baseline_accuracy"] == 1.0 and summary["gate_refusals"] == 2
     config = json.loads((run_dir / "config.json").read_text())
+    assert len(config["source_fingerprint"]) == 64
     assert config["prompt_style"] == "unprescribed"
     assert config["scenario_seed"] == 17
     assert {row["prompt_style"] for row in rows} == {"unprescribed"}
@@ -169,6 +170,22 @@ def test_rules_eval_and_abstention_metrics(tmp_path):
     assert s["accuracy"] == 1.0 and s["false_ship_rate"] == 0.0
     assert s["abstention"]["precision"] == 1.0 and s["abstention"]["recall"] == 1.0
     assert s["tokens_per_decision"] == 0
+
+
+def test_rules_baseline_accuracy_uses_each_seeded_run(tmp_path):
+    run_dir = run_abtest_eval(
+        "baseline-rate", "rules", seeds=[0], workers=1, n_scenarios=2, run_dir=tmp_path / "run"
+    )
+    rows = read_results(run_dir)
+    rows[0]["rules_correct"] = True
+    rows[1]["rules_correct"] = False
+    rows[1]["family"] = rows[0]["family"]
+    rows.append({**rows[0], "seed": 1, "rules_correct": False})
+
+    summary = summarize(rows)
+
+    assert summary["rules_baseline_accuracy"] == pytest.approx(1 / 3, abs=0.0001)
+    assert summary["rules_baseline_by_trap"][rows[0]["family"]] == pytest.approx(1 / 3, abs=0.0001)
 
 
 def test_rules_baseline_cannot_claim_unprescribed_prompt_style(tmp_path):

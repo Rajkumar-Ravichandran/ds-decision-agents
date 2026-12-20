@@ -169,11 +169,10 @@ def make_tools(sc: Scenario) -> list[Tool]:
 
 
 def question(sc: Scenario) -> str:
-    pct = T.significance(sc, sc.metric)["pct_change"] or 0.0
-    word = "down" if pct < 0 else "up"
     return (
-        f"{sc.metric} went {word} {abs(pct):.1f}% in the week {sc.current[0]} to {sc.current[1]} "
-        "compared with the week before. Is this a real change, and what caused it?"
+        f"How did {sc.metric} change from {sc.current[0]} to {sc.current[1]} "
+        "compared with the prior week? Use tools to quantify the change. "
+        "Is it real, and what caused it?"
     )
 
 

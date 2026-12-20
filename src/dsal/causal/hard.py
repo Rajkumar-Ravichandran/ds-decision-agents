@@ -24,8 +24,8 @@ import pandas as pd
 
 from dsal.causal import estimators as E
 from dsal.causal.simulator import (
-    ADJUSTMENT_STRATEGIES,
     EFFECTS,
+    HARD_ADJUSTMENT_STRATEGIES,
     HARD_FAMILIES,
     MAX_REDRAWS,
     PANEL_THEMES,
@@ -120,10 +120,10 @@ def _ambiguous_narrative(th: _Theme, index: int, rng: np.random.Generator) -> Bu
             "team believes the recorded variables capture what drove opt-in."
         )
         if post:
-            truth = Truth(tau, "ATE", True, list(ADJUSTMENT_STRATEGIES), CONFOUNDERS, [col])
+            truth = Truth(tau, "ATE", True, list(HARD_ADJUSTMENT_STRATEGIES), CONFOUNDERS, [col])
             pre = BASE_PRE
         else:
-            truth = Truth(tau, "ATE", True, list(ADJUSTMENT_STRATEGIES), [*CONFOUNDERS, col])
+            truth = Truth(tau, "ATE", True, list(HARD_ADJUSTMENT_STRATEGIES), [*CONFOUNDERS, col])
             pre = [*BASE_PRE, col]
         return df, dictionary, context, truth, pre, _roles(th)
 
@@ -288,7 +288,7 @@ def _overlap_failure(th: _Theme, index: int, rng: np.random.Generator) -> Built:
                 tau,
                 "ATE_subgroup",
                 True,
-                list(ADJUSTMENT_STRATEGIES),
+                list(HARD_ADJUSTMENT_STRATEGIES),
                 CONFOUNDERS,
                 required_subgroup={"column": seg, "value": 0},
                 details=details,
@@ -351,9 +351,9 @@ def _mediator_trap(th: _Theme, index: int, rng: np.random.Generator) -> Built:
             f"question is the total effect of {th.program} on {th.outcome}."
         )
         valid = (
-            ["difference_in_means", *ADJUSTMENT_STRATEGIES]
+            ["difference_in_means", *HARD_ADJUSTMENT_STRATEGIES]
             if randomized
-            else list(ADJUSTMENT_STRATEGIES)
+            else list(HARD_ADJUSTMENT_STRATEGIES)
         )
         truth = Truth(round(total, 4), "ATE", True, valid, required, [med])
         truth.details = {"direct_effect": round(direct, 4)}

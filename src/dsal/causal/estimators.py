@@ -7,6 +7,7 @@ evaluator's. Intervals are normal-approximation 95% intervals.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -217,7 +218,8 @@ def overlap(
     """Propensity distribution by group, effective sample sizes, and balance before/after IPW."""
     clip = _validate_clip(clip)
     t = _binary(df, treatment)
-    e = np.clip(propensity_scores(df, treatment, covariates), clip, 1 - clip)
+    raw_e = propensity_scores(df, treatment, covariates)
+    e = np.clip(raw_e, clip, 1 - clip)
     w = np.where(t == 1, 1 / e, 1 / (1 - e))
 
     def ess(v: np.ndarray) -> float:
@@ -237,7 +239,7 @@ def overlap(
     return {
         "propensity_treated": quantiles(e[t == 1]),
         "propensity_control": quantiles(e[t == 0]),
-        "share_extreme_propensity": float(((e < 0.05) | (e > 0.95)).mean()),
+        "share_extreme_propensity": float(((raw_e < 0.05) | (raw_e > 0.95)).mean()),
         "ess_treated": ess(w[t == 1]),
         "ess_control": ess(w[t == 0]),
         "max_weight": float(w.max()),
@@ -286,6 +288,119 @@ def ipw(
     )
 
 
+def cross_fitted_aipw(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    covariates: list[str],
+    folds: int = 5,
+    seed: int = 0,
+    clip: float = 0.01,
+) -> Estimate:
+    """Cross-fitted AIPW ATE with logistic propensity and arm-specific linear outcome models.
+
+    The influence-function standard error is appropriate for iid rows under unconfoundedness,
+    overlap, and correct specification of either the propensity or both outcome regressions.
+    Cross-fitting prevents each row from training the nuisance predictions used in its own score.
+    This parametric implementation does not make misspecified models correct. Propensity clipping
+    can introduce bias when it truncates true propensities, so the clipped share is reported.
+    """
+    clip = _validate_clip(clip)
+    if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
+        raise ValueError("folds must be an integer of at least 2")
+    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+
+    t = _binary(df, treatment)
+    y = _numeric(df, [outcome])[outcome].to_numpy()
+    x = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(t), 0))
+    arm_counts = np.bincount(t.astype(int), minlength=2)
+    if (arm_counts < folds).any():
+        raise ValueError("Each treatment group needs at least one observation per fold")
+
+    rng = np.random.default_rng(seed)
+    fold_id = np.empty(len(t), dtype=int)
+    for arm in (0, 1):
+        indices = rng.permutation(np.flatnonzero(t == arm))
+        fold_id[indices] = np.arange(len(indices)) % folds
+
+    design = np.column_stack((np.ones(len(t)), x))
+    raw_e = np.empty(len(t), dtype=float)
+    mu0 = np.empty(len(t), dtype=float)
+    mu1 = np.empty(len(t), dtype=float)
+    for fold in range(folds):
+        train = fold_id != fold
+        test = ~train
+        train_counts = np.bincount(t[train].astype(int), minlength=2)
+        if (train_counts < x.shape[1] + 2).any():
+            raise ValueError(
+                "Each fold needs at least covariates + 2 training observations "
+                "in each treatment group"
+            )
+        if x.shape[1]:
+            propensity = sm.Logit(t[train], design[train]).fit(disp=0, maxiter=200)
+            if not propensity.mle_retvals.get("converged", False):
+                raise RuntimeError("Cross-fitted logistic propensity model did not converge")
+            raw_e[test] = propensity.predict(design[test])
+        else:
+            raw_e[test] = t[train].mean()
+        for arm, predictions in ((0, mu0), (1, mu1)):
+            arm_train = train & (t == arm)
+            coefficients, _, rank, _ = np.linalg.lstsq(
+                design[arm_train], y[arm_train], rcond=None
+            )
+            if rank < design.shape[1]:
+                raise ValueError("Cross-fitted outcome model design is rank deficient")
+            predictions[test] = design[test] @ coefficients
+
+    if not np.isfinite(raw_e).all() or (raw_e < 0).any() or (raw_e > 1).any():
+        raise ValueError("Cross-fitted propensity predictions must be finite probabilities")
+    if not np.isfinite(mu0).all() or not np.isfinite(mu1).all():
+        raise ValueError("Cross-fitted outcome predictions must be finite")
+
+    e = np.clip(raw_e, clip, 1 - clip)
+    scores = mu1 - mu0 + t * (y - mu1) / e - (1 - t) * (y - mu0) / (1 - e)
+    if not np.isfinite(scores).all():
+        raise ValueError("Cross-fitted AIPW scores must be finite")
+    estimate = float(scores.mean())
+    se = float(scores.std(ddof=1) / np.sqrt(len(scores)))
+    lo, hi = _interval(estimate, se)
+    weights = np.where(t == 1, 1 / e, 1 / (1 - e))
+    before = balance(df, treatment, covariates)
+    after = balance(df, treatment, covariates, weights)
+
+    def effective_sample_size(values: np.ndarray) -> float:
+        return float(values.sum() ** 2 / np.square(values).sum())
+
+    def max_abs_smd(values: dict[str, float | None]) -> float | None:
+        if any(value is None for value in values.values()):
+            return None
+        return max((abs(value) for value in values.values() if value is not None), default=0.0)
+
+    return Estimate(
+        "aipw",
+        estimate,
+        se,
+        lo,
+        hi,
+        len(y),
+        {
+            "covariates": list(covariates),
+            "folds": folds,
+            "seed": int(seed),
+            "propensity_model": "logistic regression",
+            "outcome_model": "separate linear regression by treatment arm",
+            "share_extreme_propensity": float(((raw_e < 0.05) | (raw_e > 0.95)).mean()),
+            "share_clipped_propensity": float(((raw_e < clip) | (raw_e > 1 - clip)).mean()),
+            "ess_treated": effective_sample_size(weights[t == 1]),
+            "ess_control": effective_sample_size(weights[t == 0]),
+            "max_weight": float(weights.max()),
+            "max_abs_smd_before": max_abs_smd(before),
+            "max_abs_smd_after": max_abs_smd(after),
+        },
+    )
+
+
 def _panel_design(
     df: pd.DataFrame, unit: str, time: str, extra: pd.DataFrame
 ) -> tuple[pd.DataFrame, np.ndarray]:
@@ -300,21 +415,73 @@ def _panel_design(
     return X, groups
 
 
+def _ordered_periods(values: pd.Series) -> list[Any]:
+    """Sort periods chronologically for numeric and naturally sortable string labels."""
+    if values.isna().any():
+        raise ValueError("time periods must not contain missing values")
+    periods = list(pd.unique(values))
+    if not periods:
+        raise ValueError("at least one time period is required")
+    if all(isinstance(period, str) for period in periods):
+        try:
+            numeric = [float(period) for period in periods]
+        except ValueError:
+            numeric = []
+        if numeric and np.isfinite(numeric).all():
+            if len(set(numeric)) != len(numeric):
+                raise ValueError("string time periods have ambiguous numeric ordering")
+            return [period for _, period in sorted(zip(numeric, periods, strict=True))]
+        return sorted(periods, key=_natural_period_key)
+    try:
+        return sorted(periods)
+    except TypeError as exc:
+        raise ValueError("time periods must use one consistently sortable type") from exc
+
+
+def _natural_period_key(value: str) -> tuple[tuple[int, int | str], ...]:
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part.casefold())
+        for part in re.split(r"(\d+)", value)
+    )
+
+
+def _first_treated_periods(
+    df: pd.DataFrame, unit: str, time: str, treatment: np.ndarray
+) -> tuple[np.ndarray, list[Any], list[Any]]:
+    if df[unit].isna().any():
+        raise ValueError("unit identifiers must not contain missing values")
+    periods = _ordered_periods(df[time])
+    rank = {period: index for index, period in enumerate(periods)}
+    group = df.assign(_d=treatment).groupby(unit)["_d"].transform("max").to_numpy()
+    ordered = df[[unit, time]].copy()
+    ordered["_d"] = treatment
+    ordered["_period_rank"] = ordered[time].map(rank)
+    ordered = ordered.sort_values([unit, "_period_rank"], kind="stable")
+    reversals = ordered.groupby(unit)["_d"].diff().lt(0)
+    if reversals.any():
+        raise ValueError("treatment must be absorbing after adoption")
+    treated_rows = df.loc[treatment == 1, [unit, time]].copy()
+    treated_rows["_period_rank"] = treated_rows[time].map(rank)
+    first_rank_by_unit = treated_rows.groupby(unit)["_period_rank"].min()
+    first_periods = [periods[int(period_rank)] for period_rank in first_rank_by_unit]
+    return group, periods, first_periods
+
+
 def _adoption(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[np.ndarray, Any]:
     d = _binary(df, treatment)
-    group = df.assign(_d=d).groupby(unit)["_d"].transform("max").to_numpy()
-    first = df.loc[d == 1].groupby(unit)[time].min()
-    if first.nunique() > 1:
+    group, _, first_periods = _first_treated_periods(df, unit, time, d)
+    unique_first_periods = list(dict.fromkeys(first_periods))
+    if len(unique_first_periods) > 1:
         raise ValueError("Staggered adoption is not supported; all units must start together")
-    return group, _py(first.iloc[0])
+    return group, _py(unique_first_periods[0])
 
 
 def _cohorts(df: pd.DataFrame, unit: str, time: str, treatment: str) -> tuple[np.ndarray, list]:
     """Ever-treated indicator per row and the sorted distinct first-treated periods."""
     d = _binary(df, treatment)
-    group = df.assign(_d=d).groupby(unit)["_d"].transform("max").to_numpy()
-    first = df.loc[d == 1].groupby(unit)[time].min()
-    return group, sorted(_py(p) for p in first.unique())
+    group, periods, first_periods = _first_treated_periods(df, unit, time, d)
+    rank = {period: index for index, period in enumerate(periods)}
+    return group, sorted((_py(p) for p in set(first_periods)), key=rank.__getitem__)
 
 
 def did(
@@ -371,8 +538,10 @@ def event_study(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome:
     are zero, with (q, n_clusters - 1) degrees of freedom.
     """
     group, first = _adoption(df, unit, time, treatment)
-    periods = sorted(_py(p) for p in df[time].unique())
-    pre = [p for p in periods if p < first]
+    periods = [_py(p) for p in _ordered_periods(df[time])]
+    rank = {period: index for index, period in enumerate(periods)}
+    first_rank = rank[first]
+    pre = [p for p in periods if rank[p] < first_rank]
     if len(pre) < 2:
         raise ValueError("Need at least two pre-treatment periods for an event study")
     ref = pre[-1]
@@ -386,7 +555,14 @@ def event_study(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome:
         b, s = float(res.params[n]), float(res.bse[n])
         lo, hi = _interval(b, s)
         coefs.append(
-            {"period": p, "pre": bool(p < first), "coef": b, "se": s, "ci_low": lo, "ci_high": hi}
+            {
+                "period": p,
+                "pre": rank[p] < first_rank,
+                "coef": b,
+                "se": s,
+                "ci_low": lo,
+                "ci_high": hi,
+            }
         )
     pre_names = [names[p] for p in pre if p != ref]
     b = res.params[pre_names].to_numpy()

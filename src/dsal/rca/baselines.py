@@ -25,9 +25,29 @@ RELATIVE_EXCESS = 0.5
 MAX_CAUSES = 3
 
 
+def _holm_significant_slices(sc: Scenario, metric: str) -> set[tuple[str, str]]:
+    """Return slice hypotheses that pass Holm family-wise correction across the full scan."""
+    tests = []
+    for dim, values in DIMENSIONS.items():
+        for value in values:
+            p_value = T.significance(sc, metric, dim, value)["p_value"]
+            if p_value is not None:
+                tests.append((float(p_value), dim, value))
+
+    ordered = sorted(tests)
+    accepted: set[tuple[str, str]] = set()
+    n_tests = len(ordered)
+    for rank, (p_value, dim, value) in enumerate(ordered):
+        if p_value > ALPHA / (n_tests - rank):
+            break
+        accepted.add((dim, value))
+    return accepted
+
+
 def standout_slices(sc: Scenario, metric: str) -> list[dict[str, Any]]:
     """Per dimension, values whose % change exceeds their siblings' by a robust margin."""
     sig = T.significance(sc, metric)
+    supported = _holm_significant_slices(sc, metric)
     total = (sig["current"] or 0.0) - (sig["baseline"] or 0.0)
     found = []
     for dim in DIMENSIONS:
@@ -35,6 +55,8 @@ def standout_slices(sc: Scenario, metric: str) -> list[dict[str, Any]]:
         if len(rows) < 3:
             continue
         for r in rows:
+            if (dim, r["value"]) not in supported:
+                continue
             others = np.array([o["pct_change"] for o in rows if o is not r])
             median = float(np.median(others))
             spread = float(np.median(np.abs(others - median))) or 1e-9

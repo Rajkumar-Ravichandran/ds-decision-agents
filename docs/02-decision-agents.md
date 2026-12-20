@@ -92,7 +92,10 @@ The single top-contributor rule can only ever name one cause. `src/dsal/rca/base
 flags slices that **stand out within their own dimension**: a slice that caused the change moved
 far more than its siblings, while spillover from a cause in another dimension moves all values of a
 dimension about equally. A candidate must exceed its siblings' median change by at least 10 points
-and by at least half as much as the strongest candidate. Rate metrics keep the old rule.
+and by at least half as much as the strongest candidate. Before the rules name a slice, its
+slice-level significance result must also pass Holm family-wise correction across every value in
+every scanned dimension. This limits false slice claims from repeated testing. Rate metrics keep the
+old rule.
 
 Thresholds were chosen after inspecting scenario sets 0 and 1; scenario sets 5-9 (200 scenarios)
 were never looked at before this check:
@@ -151,3 +154,11 @@ conditioning the intended estimators cover 90-100% of the time.
 
 Baselines: `adjust_all` 5.0% (2/40), `design_rules` 10.0% (4/40). Running the intended approach
 through the agent's tools scores 40/40.
+
+The hard tier now includes a cross-fitted AIPW tool for cross-sectional ATEs. Its logistic
+propensity model and arm-specific linear outcome models use five stratified folds. A separate
+100-replicate simulation tests coverage when either nuisance model is misspecified. It reports
+nominal-range coverage in both tested cases, while also showing higher AIPW RMSE than IPW when the
+propensity model is correct and the outcome model is misspecified. This is synthetic estimator
+evidence. It does not measure LLM tool selection or performance on real data. See the
+[protocol and results](evaluations/aipw-crossfit-20261217/aipw-simulation.md).

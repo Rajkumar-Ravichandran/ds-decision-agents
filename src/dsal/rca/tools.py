@@ -97,8 +97,28 @@ def shift_share(
     With weights w = den / sum(den) and segment rates r = num / den:
     R1 - R0 = sum(w0 * dr) + sum(dw * r0) + sum(dw * dr) = rate + mix + interaction, exactly.
     """
-    num0, den0, num1, den1 = (np.asarray(a, dtype=float) for a in (num0, den0, num1, den1))
-    w0, w1 = den0 / den0.sum(), den1 / den1.sum()
+    try:
+        num0, den0, num1, den1 = (
+            np.asarray(a, dtype=float) for a in (num0, den0, num1, den1)
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("shift-share inputs must be numeric arrays") from exc
+    arrays = (num0, den0, num1, den1)
+    if any(array.ndim != 1 for array in arrays):
+        raise ValueError("shift-share inputs must be one-dimensional")
+    if not len(num0) or any(array.shape != num0.shape for array in arrays[1:]):
+        raise ValueError("shift-share inputs must have the same non-zero length")
+    if any(not np.all(np.isfinite(array)) for array in arrays):
+        raise ValueError("shift-share inputs must contain only finite values")
+    if np.any(den0 < 0) or np.any(den1 < 0):
+        raise ValueError("shift-share denominators must be non-negative")
+    with np.errstate(over="ignore", invalid="ignore"):
+        total_den0, total_den1 = den0.sum(), den1.sum()
+    if not np.isfinite(total_den0) or total_den0 <= 0:
+        raise ValueError("baseline denominator total must be positive and finite")
+    if not np.isfinite(total_den1) or total_den1 <= 0:
+        raise ValueError("current denominator total must be positive and finite")
+    w0, w1 = den0 / total_den0, den1 / total_den1
     r0 = np.divide(num0, den0, out=np.zeros_like(num0), where=den0 > 0)
     r1 = np.divide(num1, den1, out=np.zeros_like(num1), where=den1 > 0)
     rate, mix, inter = w0 * (r1 - r0), (w1 - w0) * r0, (w1 - w0) * (r1 - r0)

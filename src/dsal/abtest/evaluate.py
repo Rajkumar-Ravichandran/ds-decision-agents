@@ -26,7 +26,14 @@ from dsal.abtest.agent import AgentRun, rules_policy, run_agent, score_decision
 from dsal.abtest.simulator import ScenarioSpec, build_scenario, make_specs
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
-from dsal.run_paths import RUN_FILES, run_directory, run_file, validate_run_name
+from dsal.provenance import source_fingerprint
+from dsal.run_paths import (
+    RUN_FILES,
+    run_directory,
+    run_file,
+    validate_resume_config,
+    validate_run_name,
+)
 from dsal.stats import item_bootstrap, wilson
 from dsal.tracing import EventLog
 
@@ -106,20 +113,14 @@ def run_abtest_eval(
         "python_version": platform.python_version(),
         "litellm_version": version("litellm"),
         "model_revision": os.environ.get("DSAL_MODEL_REVISION"),
+        "source_fingerprint": source_fingerprint(),
     }
-    has_prior_events = artifact_paths["events.jsonl"].exists() and artifact_paths[
-        "events.jsonl"
-    ].stat().st_size > 0
-    has_prior_results = artifact_paths["results.jsonl"].exists() and artifact_paths[
-        "results.jsonl"
-    ].stat().st_size > 0
-    if has_prior_events or has_prior_results:
-        try:
-            previous_config = json.loads(artifact_paths["config.json"].read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise ValueError("existing run artifacts have no valid config; use a new run name") from exc
-        if previous_config != config:
-            raise ValueError("run configuration differs from existing artifacts; use a new run name")
+    validate_resume_config(
+        artifact_paths["config.json"],
+        artifact_paths["events.jsonl"],
+        artifact_paths["results.jsonl"],
+        config,
+    )
     artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
     log = EventLog(artifact_paths["events.jsonl"])
     done = {
@@ -213,10 +214,8 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not rows:
         return {"n_items": 0}
     by_item: dict[str, list[bool]] = defaultdict(list)
-    rules_by_item: dict[str, bool] = {}
     for r in rows:
         by_item[r["scenario_id"]].append(bool(r["correct"]))
-        rules_by_item[r["scenario_id"]] = bool(r["rules_correct"])
     items = {k: float(np.mean(v)) for k, v in by_item.items()}
     k, n = sum(bool(r["correct"]) for r in rows), len(rows)
     lo, hi = item_bootstrap(np.array(list(items.values())))
@@ -265,9 +264,8 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "mean_steps": round(float(np.mean([r["n_steps"] for r in rows])), 2),
         "mean_latency_s": round(float(np.mean([r["latency_s"] for r in rows])), 2),
         "tokens_per_decision": round(total_tokens / n),
-        "rules_baseline_accuracy": _rate(list(rules_by_item.values())),
+        "rules_baseline_accuracy": _rate([bool(r["rules_correct"]) for r in rows]),
         "rules_baseline_by_trap": {
-            f: _rate([rules_by_item[i] for i in {r["scenario_id"] for r in v}])
-            for f, v in sorted(by_family.items())
+            f: _rate([bool(r["rules_correct"]) for r in v]) for f, v in sorted(by_family.items())
         },
     }

@@ -458,12 +458,31 @@ def test_hard_tools_and_conclude_schema(hard):
     sc = hard[0]
     names = [t.name for t in CausalTools(sc).tools()]
     std = [t.name for t in CausalTools(make_scenario("randomized", 0)).tools()]
-    assert names == [*std, "instrument_diagnostics", "staggered_did", "overlap_by_group"]
+    assert names == [
+        *std,
+        "instrument_diagnostics",
+        "staggered_did",
+        "overlap_by_group",
+        "aipw",
+    ]
     props = conclude_tool("hard").parameters["properties"]
     assert "staggered_did" in props["strategy"]["enum"] and "estimand" in props
+    assert "aipw" in props["strategy"]["enum"]
     assert "estimand" not in conclude_tool().parameters["properties"]
     assert "candidate_covariates" in json.loads(CausalTools(sc).describe_data())
     assert system_prompt(sc) != SYSTEM
+
+
+def test_cross_fitted_aipw_is_available_and_recorded_in_hard_tier(hard):
+    sc = _get(hard, "ambiguous_narrative")[0]
+    tools = CausalTools(sc)
+
+    payload = json.loads(tools.aipw(sc.truth.required_adjustment))
+
+    assert payload["method"] == "aipw"
+    assert payload["diagnostics"]["folds"] == 5
+    assert tools.results[-1]["tool"] == "aipw"
+    assert tools.results[-1]["strategy"] == "aipw"
 
 
 def test_tool_sample_restrictions_validate_and_record(hard):

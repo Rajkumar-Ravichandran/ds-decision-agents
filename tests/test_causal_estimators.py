@@ -104,6 +104,73 @@ def test_estimators_reject_empty_covariate_names(cross):
         E.propensity_scores(cross, "t", [""])
 
 
+def test_cross_fitted_aipw_recovers_effect_and_is_reproducible():
+    rng = np.random.default_rng(210)
+    n = 3000
+    x = rng.normal(size=n)
+    t = rng.binomial(1, 1 / (1 + np.exp(-(-0.2 + x))))
+    y = 2.5 * t + 1.4 * x + rng.normal(size=n)
+    df = pd.DataFrame({"t": t, "x": x, "y": y})
+
+    result = E.cross_fitted_aipw(df, "t", "y", ["x"])
+    repeated = E.cross_fitted_aipw(df, "t", "y", ["x"])
+
+    assert result.estimate == pytest.approx(repeated.estimate)
+    assert result.se == pytest.approx(repeated.se)
+    assert abs(result.estimate - 2.5) < 0.15
+    assert result.ci_low == pytest.approx(result.estimate - E.Z95 * result.se)
+    assert result.diagnostics["folds"] == 5
+    assert result.diagnostics["seed"] == 0
+    assert result.diagnostics["max_abs_smd_after"] < 0.1
+
+
+def test_cross_fitted_aipw_is_robust_when_outcome_model_is_correct():
+    rng = np.random.default_rng(211)
+    n = 5000
+    x = rng.normal(size=n)
+    probability = 1 / (1 + np.exp(-(-0.2 + 0.8 * x + 0.8 * x**2)))
+    t = rng.binomial(1, probability)
+    y = 3.0 * t + 2.0 * x + rng.normal(size=n)
+    df = pd.DataFrame({"t": t, "x": x, "y": y})
+
+    result = E.cross_fitted_aipw(df, "t", "y", ["x"])
+
+    assert abs(result.estimate - 3.0) < 0.2
+
+
+def test_cross_fitted_aipw_is_robust_when_propensity_model_is_correct():
+    rng = np.random.default_rng(212)
+    n = 5000
+    x = rng.normal(size=n)
+    probability = 1 / (1 + np.exp(-(-0.2 + 0.7 * x)))
+    t = rng.binomial(1, probability)
+    y = 4.0 * t + 1.5 * x + 3.0 * x**2 + rng.normal(size=n)
+    df = pd.DataFrame({"t": t, "x": x, "y": y})
+
+    result = E.cross_fitted_aipw(df, "t", "y", ["x"])
+
+    assert abs(result.estimate - 4.0) < 0.4
+    assert result.ci_low <= 4.0 <= result.ci_high
+
+
+@pytest.mark.parametrize("folds", [1, 0, -2, True, 2.5])
+def test_cross_fitted_aipw_rejects_invalid_fold_counts(cross, folds):
+    with pytest.raises(ValueError, match="folds must be"):
+        E.cross_fitted_aipw(cross, "t", "y", ["x"], folds=folds)
+
+
+def test_cross_fitted_aipw_rejects_too_few_observations_per_treatment_group():
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 1.0, 2.0, 3.0], "y": [1, 2, 3, 4]})
+    with pytest.raises(ValueError, match="one observation per fold"):
+        E.cross_fitted_aipw(df, "t", "y", ["x"], folds=3)
+
+
+@pytest.mark.parametrize("seed", [-1, True, 2.5])
+def test_cross_fitted_aipw_rejects_invalid_seed(cross, seed):
+    with pytest.raises(ValueError, match="seed must be"):
+        E.cross_fitted_aipw(cross, "t", "y", ["x"], seed=seed)
+
+
 def test_weighted_balance_uses_weighted_within_group_variance():
     df = pd.DataFrame({"t": [0, 0, 0, 1, 1, 1], "x": [0, 1, 10, 1, 2, 3]})
     weights = np.array([1.0, 1.0, 0.1, 1.0, 1.0, 1.0])
@@ -133,6 +200,18 @@ def test_ipw_rejects_invalid_clip(cross, clip):
 def test_overlap_rejects_invalid_or_unrepresentable_clip(cross, clip):
     with pytest.raises(ValueError, match="clip must be"):
         E.overlap(cross, "t", ["x"], clip=clip)
+
+
+def test_overlap_extreme_share_uses_unclipped_propensities(monkeypatch):
+    df = pd.DataFrame({"t": [0, 0, 1, 1], "x": [0.0, 1.0, 2.0, 3.0]})
+    raw = np.array([0.001, 0.2, 0.96, 0.999])
+    monkeypatch.setattr(E, "propensity_scores", lambda *_: raw)
+
+    result = E.overlap(df, "t", ["x"], clip=0.01)
+
+    assert result["share_extreme_propensity"] == pytest.approx(0.75)
+    assert result["propensity_treated"]["q00"] == pytest.approx(0.96)
+    assert result["max_weight"] == pytest.approx(1.25)
 
 
 def test_overlap_accepts_representable_clip_near_one_half(cross):
@@ -216,11 +295,43 @@ def test_event_study_pretrend_wald_matches_statsmodels(panel):
     assert es.pretrend_p > 0.01
 
 
+def test_event_study_orders_numeric_string_periods_numerically():
+    periods = ("1", "2", "3", "10", "11", "12")
+    rows = []
+    for unit in range(24):
+        treated = unit < 12
+        for index, period in enumerate(periods):
+            treatment = int(treated and index >= 3)
+            rows.append(
+                {
+                    "unit": unit,
+                    "period": period,
+                    "treatment": treatment,
+                    "outcome": unit * 0.1 + index + 3 * treatment,
+                }
+            )
+
+    result = E.event_study(pd.DataFrame(rows), "unit", "period", "treatment", "outcome")
+
+    assert result.first_treated_period == "10"
+    assert result.reference_period == "3"
+    assert [item["period"] for item in result.coefficients] == ["1", "2", "10", "11", "12"]
+    assert [item["period"] for item in result.coefficients if item["pre"]] == ["1", "2"]
+
+
 def test_event_study_rejects_staggered_adoption(panel):
     stag = panel.copy()
     stag.loc[(stag.u == 0) & (stag.p == 2), "d"] = 1
     with pytest.raises(ValueError, match="Staggered"):
         E.event_study(stag, "u", "p", "d", "y")
+
+
+def test_event_study_rejects_treatment_reversal(panel):
+    reversed_treatment = panel.copy()
+    reversed_treatment.loc[(reversed_treatment.u == 0) & (reversed_treatment.p == 4), "d"] = 0
+
+    with pytest.raises(ValueError, match="absorbing"):
+        E.event_study(reversed_treatment, "u", "p", "d", "y")
 
 
 def test_two_sls_matches_wald_estimator_and_sandbox():

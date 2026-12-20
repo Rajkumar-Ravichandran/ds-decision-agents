@@ -6,7 +6,14 @@ import pytest
 from dsal.agent_loop import ToolStep
 from dsal.llm import FakeModel, Reply, ToolCall
 from dsal.rca import tools as T
-from dsal.rca.agent import baseline_report, check_claim, critique, evidence_map, investigate
+from dsal.rca.agent import (
+    baseline_report,
+    check_claim,
+    critique,
+    evidence_map,
+    investigate,
+    question,
+)
 from dsal.rca.evaluate import read_results, run_rca_eval, score_report, summarize
 from dsal.rca.scenarios import ALPHA, DIMENSIONS, FAMILIES, RootCause, Truth, make_scenario
 from dsal.testing import call
@@ -25,6 +32,20 @@ def test_scenarios_are_deterministic_and_round_robin():
     assert a.id == b.id and a.family == FAMILIES[3]
     assert a.frame.equals(b.frame)
     assert not a.frame.equals(make_scenario(3, seed=6).frame)
+
+
+def test_question_does_not_reveal_precomputed_change(monkeypatch):
+    sc = make_scenario(0, seed=5, family="single_slice_drop")
+
+    def reject_precomputed_significance(*_args, **_kwargs):
+        raise AssertionError("the question must not inspect the precomputed change")
+
+    monkeypatch.setattr(T, "significance", reject_precomputed_significance)
+    prompt = question(sc)
+
+    assert f"How did {sc.metric} change" in prompt
+    assert "Use tools to quantify the change." in prompt
+    assert "went up" not in prompt and "went down" not in prompt
 
 
 def test_significance_agrees_with_truth(by_family):
@@ -62,6 +83,25 @@ def test_shift_share_identity_exact():
         ss = T.shift_share(num0, den0, num1, den1)
         parts = ss["rate"].sum() + ss["mix"].sum() + ss["interaction"].sum()
         assert parts == pytest.approx(ss["total"], abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("num0", "den0", "num1", "den1", "message"),
+    [
+        ([0], [0], [0], [1], "baseline denominator total"),
+        ([0], [1], [0], [0], "current denominator total"),
+        ([0], [1, 2], [0], [1, 2], "same non-zero length"),
+        ([0], [1], [0, 1], [1], "same non-zero length"),
+        ([np.nan], [1], [0], [1], "finite values"),
+        ([0], [-1], [0], [1], "non-negative"),
+        ([0, 0], [1e308, 1e308], [0, 0], [1, 1], "baseline denominator total"),
+        ([], [], [], [], "same non-zero length"),
+        ([[0]], [[1]], [[0]], [[1]], "one-dimensional"),
+    ],
+)
+def test_shift_share_rejects_undefined_or_malformed_inputs(num0, den0, num1, den1, message):
+    with pytest.raises(ValueError, match=message):
+        T.shift_share(num0, den0, num1, den1)
 
 
 def test_tool_decomposition_and_contributions_sum_to_total(by_family):
@@ -348,7 +388,7 @@ def test_end_to_end_episode_with_critic():
     assert score_report(res.checked_report, sc.truth)["exact_match"]
     assert not score_report(res.raw_report, sc.truth)["exact_match"]
     assert "critic" in events
-    assert "Is this a real change" in model.seen[0][1]["content"]
+    assert "Use tools to quantify the change" in model.seen[0][1]["content"]
 
 
 def test_run_rca_eval_writes_run_directory(tmp_path):
@@ -358,6 +398,7 @@ def test_run_rca_eval_writes_run_directory(tmp_path):
     )
     for name in ("config.json", "results.jsonl", "events.jsonl", "summary.json"):
         assert (run_dir / name).exists()
+    assert len(json.loads((run_dir / "config.json").read_text())["source_fingerprint"]) == 64
     rows = read_results(run_dir)
     assert len(rows) == 1 and rows[0]["score"]["exact_match"]
     summary = json.loads((run_dir / "summary.json").read_text())
@@ -371,3 +412,33 @@ def test_run_rca_eval_writes_run_directory(tmp_path):
     s = json.loads((base / "summary.json").read_text())
     assert s["n_items"] == 7 and "critic" not in s
     assert s["false_incident_by_family"]["expected_seasonality"]["rate"] == 1.0
+
+
+def test_run_rca_eval_rejects_changed_configuration_on_resume(tmp_path):
+    run_dir = run_rca_eval(
+        "resume-config",
+        "unused",
+        mode="baseline",
+        seeds=[0],
+        workers=1,
+        n_scenarios=1,
+        scenario_seed=0,
+        runs_dir=tmp_path,
+    )
+    config_before = (run_dir / "config.json").read_text()
+    results_before = (run_dir / "results.jsonl").read_text()
+
+    with pytest.raises(ValueError, match="configuration differs from existing artifacts"):
+        run_rca_eval(
+            "resume-config",
+            "unused",
+            mode="baseline",
+            seeds=[0],
+            workers=1,
+            n_scenarios=1,
+            scenario_seed=1,
+            runs_dir=tmp_path,
+        )
+
+    assert (run_dir / "config.json").read_text() == config_before
+    assert (run_dir / "results.jsonl").read_text() == results_before

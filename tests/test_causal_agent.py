@@ -238,6 +238,7 @@ def test_run_causal_eval_writes_run_dir_and_resumes(tmp_path):
         "events.jsonl",
         "summary.json",
     }
+    assert len(json.loads((run_dir / "config.json").read_text())["source_fingerprint"]) == 64
     (row,) = read_results(run_dir)
     assert row["correct"] and row["n_steps"] == 3 and row["family"] == "randomized"
     assert read_events(run_dir / "events.jsonl", event="final")
@@ -245,6 +246,59 @@ def test_run_causal_eval_writes_run_dir_and_resumes(tmp_path):
     assert summary["accuracy"]["value"] == 1.0 and summary["coverage"]["value"] == 1.0
     run_causal_eval("fake", FakeModel([]), [0], 1, 1, runs_dir=tmp_path)
     assert len(read_results(run_dir)) == 1
+
+
+def test_run_causal_eval_rejects_changed_temperature_on_resume(tmp_path):
+    run_dir = run_causal_eval(
+        "resume-temperature",
+        "baseline:design_rules",
+        seeds=[0],
+        workers=1,
+        n_scenarios=1,
+        temperature=0.0,
+        runs_dir=tmp_path,
+    )
+    config_before = (run_dir / "config.json").read_text()
+    results_before = (run_dir / "results.jsonl").read_text()
+
+    with pytest.raises(ValueError, match="configuration differs from existing artifacts"):
+        run_causal_eval(
+            "resume-temperature",
+            "baseline:design_rules",
+            seeds=[0],
+            workers=1,
+            n_scenarios=1,
+            temperature=0.7,
+            runs_dir=tmp_path,
+        )
+
+    assert (run_dir / "config.json").read_text() == config_before
+    assert (run_dir / "results.jsonl").read_text() == results_before
+
+
+def test_run_causal_eval_rejects_source_changes_on_resume(tmp_path, monkeypatch):
+    import dsal.causal.evaluate as causal_evaluate
+
+    monkeypatch.setattr(causal_evaluate, "source_fingerprint", lambda: "a" * 64)
+    run_causal_eval(
+        "resume-source",
+        "baseline:design_rules",
+        seeds=[0],
+        workers=1,
+        n_scenarios=1,
+        runs_dir=tmp_path,
+    )
+
+    monkeypatch.setattr(causal_evaluate, "source_fingerprint", lambda: "b" * 64)
+    with pytest.raises(ValueError, match="configuration differs from existing artifacts"):
+        run_causal_eval(
+            "resume-source",
+            "baseline:design_rules",
+            seeds=[0],
+            workers=1,
+            n_scenarios=1,
+            runs_dir=tmp_path,
+        )
 
 
 def test_design_rules_baseline_fails_only_unobserved_confounding(tmp_path):

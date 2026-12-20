@@ -108,6 +108,29 @@ def test_sample_size_and_power_agree_with_statsmodels():
     assert st.achieved_power(100, 30, 15, 0.03) < 0.1
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"baseline_mean": 0, "sd": 2, "mde_relative": 0.1}, "baseline_mean"),
+        ({"baseline_mean": 10, "sd": 0, "mde_relative": 0.1}, "sd"),
+        ({"baseline_mean": 10, "sd": 2, "mde_relative": 0}, "mde_relative"),
+        ({"baseline_mean": 10, "sd": 2, "mde_relative": 0.1, "alpha": 1}, "alpha"),
+        ({"baseline_mean": 10, "sd": 2, "mde_relative": 0.1, "power": 1}, "power"),
+        ({"baseline_mean": 10, "sd": 2, "mde_relative": float("nan")}, "mde_relative"),
+        ({"baseline_mean": 10, "sd": True, "mde_relative": 0.1}, "sd"),
+    ],
+)
+def test_sample_size_rejects_invalid_design_inputs(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        st.required_sample_size(**kwargs)
+
+
+@pytest.mark.parametrize("sample_size", [True, 1, 2.5, 0])
+def test_achieved_power_rejects_invalid_sample_size(sample_size):
+    with pytest.raises(ValueError, match="n_per_arm"):
+        st.achieved_power(sample_size, 30, 15, 0.03)
+
+
 def test_cuped_reduces_variance_and_stays_unbiased():
     rng = np.random.default_rng(1)
     n = 4000

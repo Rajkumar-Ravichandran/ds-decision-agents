@@ -24,6 +24,7 @@ def required_sample_size(
     baseline_mean: float, sd: float, mde_relative: float, alpha: float = 0.05, power: float = 0.8
 ) -> dict[str, Any]:
     """Users per arm for a two-sided two-sample test of means (normal approximation)."""
+    _validate_design_inputs(baseline_mean, sd, mde_relative, alpha, power)
     delta = abs(baseline_mean * mde_relative)
     n = 2 * (_z(1 - alpha / 2) + _z(power)) ** 2 * sd**2 / delta**2
     return {
@@ -39,11 +40,37 @@ def required_sample_size(
 def achieved_power(
     n_per_arm: int, baseline_mean: float, sd: float, mde_relative: float, alpha: float = 0.05
 ) -> float:
-    if n_per_arm <= 1:
-        return 0.0
+    if isinstance(n_per_arm, bool) or not isinstance(n_per_arm, Integral) or n_per_arm < 2:
+        raise ValueError("n_per_arm must be an integer of at least two")
+    _validate_design_inputs(baseline_mean, sd, mde_relative, alpha, 0.8)
     shift = abs(baseline_mean * mde_relative) / (sd * math.sqrt(2 / n_per_arm))
     crit = _z(1 - alpha / 2)
     return float(stats.norm.cdf(shift - crit) + stats.norm.cdf(-shift - crit))
+
+
+def _validate_design_inputs(
+    baseline_mean: float, sd: float, mde_relative: float, alpha: float, power: float
+) -> None:
+    values = {
+        "baseline_mean": baseline_mean,
+        "sd": sd,
+        "mde_relative": mde_relative,
+        "alpha": alpha,
+        "power": power,
+    }
+    for name, value in values.items():
+        if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+            raise ValueError(f"{name} must be a finite number")
+    if baseline_mean == 0:
+        raise ValueError("baseline_mean must not be zero for a relative effect size")
+    if sd <= 0:
+        raise ValueError("sd must be greater than zero")
+    if mde_relative <= 0:
+        raise ValueError("mde_relative must be greater than zero")
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1")
+    if not 0 < power < 1:
+        raise ValueError("power must be between 0 and 1")
 
 
 def srm_test(observed: list[int], expected_shares: list[float]) -> dict[str, Any]:

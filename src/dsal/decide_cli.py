@@ -52,6 +52,40 @@ def practice_causal_cmd(
         raise typer.BadParameter(str(exc)) from exc
 
 
+@app.command("memory-calibration")
+def memory_calibration_cmd(
+    input_path: str = typer.Option(..., "--input", help="JSONL belief-update predictions."),
+    out: str = typer.Option("", help="Optional path for the JSON metrics report."),
+    bins: int = typer.Option(10, min=2, max=100, help="Fixed confidence bins for ECE."),
+    bootstrap_replicates: int = typer.Option(
+        1000, min=100, max=10000, help="Case-cluster bootstrap replicates."
+    ),
+    seed: int = typer.Option(0, min=0, help="Seed for reproducible bootstrap intervals."),
+) -> None:
+    """Score confidence calibration and evidence-conditioned updates in agent memory."""
+    from pathlib import Path
+
+    from dsal.memory_eval import evaluate_memory_file
+
+    try:
+        result = evaluate_memory_file(
+            input_path, bins=bins, bootstrap_replicates=bootstrap_replicates, seed=seed
+        )
+        rendered = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n"
+        if out:
+            target = Path(out).expanduser()
+            if target.is_symlink():
+                raise ValueError("output path must not be a symlink")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(rendered, encoding="utf-8")
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if out:
+        console.print(f"Memory calibration report written to {target}")
+    else:
+        console.print_json(rendered)
+
+
 @app.command("abtest")
 def abtest(
     name: str = typer.Option(

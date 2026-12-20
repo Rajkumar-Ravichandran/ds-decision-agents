@@ -80,6 +80,26 @@ def test_srm_matches_chisquare():
     assert st.srm_test([3000, 1000], [0.75, 0.25])["chi2"] == pytest.approx(0.0)
 
 
+@pytest.mark.parametrize(
+    ("observed", "shares", "message"),
+    [
+        ([1.5, 2], [0.5, 0.5], "non-negative integers"),
+        ([True, 2], [0.5, 0.5], "non-negative integers"),
+        ([-1, 2], [0.5, 0.5], "non-negative integers"),
+        ([0, 0], [0.5, 0.5], "positive total"),
+        ([2], [1.0], "length of at least two"),
+        ([2, 3], [1.0], "length of at least two"),
+        ([2, 3], [0.5, 0.0], "finite positive numbers"),
+        ([2, 3], [0.5, float("nan")], "finite positive numbers"),
+        ([2, 3], [0.5, float("inf")], "finite positive numbers"),
+        ([2, 3], [True, 1.0], "finite positive numbers"),
+    ],
+)
+def test_srm_rejects_invalid_counts_and_shares(observed, shares, message):
+    with pytest.raises(ValueError, match=message):
+        st.srm_test(observed, shares)
+
+
 def test_sample_size_and_power_agree_with_statsmodels():
     r = st.required_sample_size(baseline_mean=30, sd=15, mde_relative=0.03, alpha=0.05, power=0.8)
     ref = NormalIndPower().solve_power(effect_size=0.9 / 15, alpha=0.05, power=0.8)

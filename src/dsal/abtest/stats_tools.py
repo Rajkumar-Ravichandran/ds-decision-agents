@@ -7,7 +7,7 @@ reported as booleans, but nothing here returns a decision; deciding is the calle
 from __future__ import annotations
 
 import math
-from numbers import Integral
+from numbers import Integral, Real
 from typing import Any
 
 import numpy as np
@@ -48,10 +48,23 @@ def achieved_power(
 
 def srm_test(observed: list[int], expected_shares: list[float]) -> dict[str, Any]:
     """Chi-square goodness of fit of arm counts against the planned allocation."""
+    if not isinstance(observed, (list, tuple)) or not isinstance(expected_shares, (list, tuple)):
+        raise ValueError("observed counts and expected shares must be lists or tuples")
+    if len(observed) < 2 or len(observed) != len(expected_shares):
+        raise ValueError("observed counts and expected shares must have the same length of at least two")
+    if any(isinstance(value, bool) or not isinstance(value, Integral) or value < 0 for value in observed):
+        raise ValueError("observed counts must be non-negative integers")
+    if any(
+        isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value) or value <= 0
+        for value in expected_shares
+    ):
+        raise ValueError("expected shares must be finite positive numbers")
     obs = np.asarray(observed, dtype=float)
     shares = np.asarray(expected_shares, dtype=float)
     shares = shares / shares.sum()
     n = obs.sum()
+    if n <= 0:
+        raise ValueError("observed counts must have a positive total")
     expected = n * shares
     chi2 = float(((obs - expected) ** 2 / expected).sum())
     df = len(obs) - 1

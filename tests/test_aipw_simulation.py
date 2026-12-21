@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from experiments.evaluate_aipw_doubly_robust import _markdown, _summarize, _wilson
+from experiments.evaluate_aipw_doubly_robust import _markdown, _summarize, _wilson, run
 
 
 def test_aipw_summary_reports_conditional_and_all_run_rates():
@@ -84,3 +84,18 @@ def test_aipw_summary_handles_zero_successes():
     assert summary["coverage"] is None
     assert summary["coverage_wilson_95"] is None
     assert summary["usable_coverage_rate"] == 0.0
+
+
+def test_poor_overlap_case_reports_weight_and_effective_sample_diagnostics():
+    result = run(replicates=4, n=1000, seed=17)
+    metrics = result["results"]["poor_overlap_correct_nuisance_models"]["cross_fitted_aipw"]
+
+    assert metrics["successful"] == 4
+    assert metrics["mean_share_extreme_propensity"] > 0.2
+    assert metrics["mean_share_clipped_propensity"] > 0.05
+    assert metrics["mean_ess_treated"] < 150
+    assert metrics["mean_ess_control"] < 150
+    assert metrics["mean_max_weight"] > 10
+    assert "finite-sample overlap stress test" in result["protocol"]["cases"][
+        "poor_overlap_correct_nuisance_models"
+    ]

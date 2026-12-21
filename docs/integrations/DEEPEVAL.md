@@ -26,7 +26,7 @@ golden = build_golden(
     task_input=scenario.brief.to_text(),
     final=run.final,
     truth=scenario.truth,
-    tool_names=[c["tool"] for c in run.calls if c["ok"]],
+    tool_calls=run.calls,
     ok_steps=run.ok_steps,
 )
 assert gate_passes(golden)

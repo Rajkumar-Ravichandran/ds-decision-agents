@@ -21,4 +21,4 @@ Rising OSS in agent evals (SkillEvaluator, Headroom-style compression, DeepEval 
 
 **DeepEval (Dec 2025):** deterministic simulator goldens — see [`integrations/DEEPEVAL.md`](integrations/DEEPEVAL.md).
 
-**Giskard v3 (Dec 2025):** PASS/FAIL check suites without `giskard` in CI — see [`integrations/GISKARD.md`](integrations/GISKARD.md).
+**Giskard v3 (Dec 2025):** a project-defined PASS/FAIL check format inspired by Giskard, with no direct schema compatibility claim — see [`integrations/GISKARD.md`](integrations/GISKARD.md).

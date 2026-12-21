@@ -8,11 +8,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from dsal.deepeval_export import gate_passes, preregistration_tool_gate
 from dsal.abtest.agent import score_decision
 from dsal.abtest.simulator import Truth
+from dsal.deepeval_export import (
+    REQUIRED_METRICS,
+    gate_passes,
+    preregistration_tool_gate,
+    split_tool_calls,
+)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _status(passed: bool) -> str:
@@ -25,10 +30,11 @@ def build_test_case(
     task_input: str,
     final: dict[str, Any] | None,
     truth: Truth,
-    tool_names: list[str],
+    tool_calls: list[dict[str, Any]],
     ok_steps: set[int] | None = None,
 ) -> dict[str, Any]:
     """One test case with explicit check results (Giskard CheckStatus naming)."""
+    tool_names, failed_tool_names = split_tool_calls(tool_calls)
     scored = score_decision(final, truth, ok_steps)
     tool_gate = preregistration_tool_gate(tool_names)
     return {
@@ -45,6 +51,15 @@ def build_test_case(
                 "name": "preregistration_tool_order",
                 "status": _status(tool_gate),
                 "detail": "freeze_plan precedes outcome tools in trace",
+            },
+            {
+                "name": "tool_execution",
+                "status": _status(not failed_tool_names),
+                "detail": (
+                    "all recorded tool calls succeeded"
+                    if not failed_tool_names
+                    else f"failed tool calls: {', '.join(failed_tool_names)}"
+                ),
             },
         ],
     }
@@ -77,15 +92,28 @@ def suite_pass_rate(suite: dict[str, Any]) -> float:
 def from_deepeval_golden(golden: dict[str, Any]) -> dict[str, Any]:
     """Build a single Giskard-shaped test case from an existing deepeval golden."""
     metrics = golden.get("metrics") or {}
+    if not isinstance(metrics, dict) or not metrics:
+        raise ValueError("golden metrics must be a non-empty object")
+    missing = set(REQUIRED_METRICS) - metrics.keys()
+    if missing:
+        raise ValueError(
+            f"golden metrics are missing required checks: {', '.join(sorted(missing))}"
+        )
     checks = []
     for name, payload in metrics.items():
-        if not isinstance(payload, dict):
-            continue
-        checks.append({
-            "name": name,
-            "status": _status(bool(payload.get("passed"))),
-            "detail": str(payload.get("method", "")),
-        })
+        if (
+            not isinstance(name, str)
+            or not isinstance(payload, dict)
+            or type(payload.get("passed")) is not bool
+        ):
+            raise ValueError("each golden metric must have a string name and boolean passed value")
+        checks.append(
+            {
+                "name": name,
+                "status": _status(payload["passed"]),
+                "detail": str(payload.get("method", "")),
+            }
+        )
     return {
         "schema_version": SCHEMA_VERSION,
         "id": golden.get("case_id", "case"),

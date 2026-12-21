@@ -24,3 +24,5 @@ Rising OSS in agent evals (SkillEvaluator, Headroom-style compression, DeepEval,
 **Giskard v3 (Dec 2025):** PASS/FAIL check suites without `giskard` in CI — see [`integrations/GISKARD.md`](integrations/GISKARD.md).
 
 **Abstain ↔ TraceBench evidence-ledgers:** `dsal.abstain_portfolio_export` false-success gate — see [`integrations/ABSTAIN_COMPOSE.md`](integrations/ABSTAIN_COMPOSE.md).
+
+**τ-bench / Harbor discover (Dec 2025):** offline portable run summaries on TraceBench — see [`integrations/TRACE_DISCOVER_COMPOSE.md`](integrations/TRACE_DISCOVER_COMPOSE.md) (pairs causal gates with `tau2-discover-import` and `harbor-run-discover-import`).

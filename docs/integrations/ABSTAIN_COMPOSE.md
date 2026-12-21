@@ -30,7 +30,7 @@ assert report["gate"]["status"] == "pass"  # false_successes == 0
 2. Warehouse context — KGA → TraceBench `context-benchmark`.
 3. ChartScope before trusting agent chart copy.
 4. GUI ledgers — `evidence-ledger-score`.
-5. Discover — [`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md).
+5. Discover — [`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md) ([`TRACE_DISCOVER_COMPOSE.md`](TRACE_DISCOVER_COMPOSE.md) in this repo).
 
 Hub: `github-portfolio/ABSTAIN_GATE_COMPOSE.md`.
 

@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from dsal.causal.estimators import cross_fitted_policy_value
+from dsal.causal.estimators import _clustered_policy_folds, cross_fitted_policy_value
 
 
 def make_policy_data(n: int = 8000, seed: int = 41) -> pd.DataFrame:
@@ -127,3 +127,89 @@ def test_policy_value_validates_fold_count(folds: object) -> None:
     data = make_policy_data(200)
     with pytest.raises(ValueError, match="folds must be an integer"):
         cross_fitted_policy_value(data, "treatment", "outcome", ["x"], "policy", folds=folds)
+
+
+def test_clustered_policy_uses_grouped_folds_and_cluster_robust_intervals() -> None:
+    rng = np.random.default_rng(903)
+    n_clusters = 240
+    rows_per_cluster = 8
+    cluster = np.repeat(np.arange(n_clusters), rows_per_cluster)
+    cluster_x = rng.normal(size=n_clusters)
+    treatment_by_cluster = rng.binomial(1, 0.5, size=n_clusters)
+    treatment = np.repeat(treatment_by_cluster, rows_per_cluster)
+    policy = np.ones(len(cluster), dtype=int)
+    cluster_shock = rng.normal(0, 2.0, size=n_clusters)
+    outcome = (
+        1.0
+        + 2.0 * treatment
+        + np.repeat(cluster_shock, rows_per_cluster)
+        + rng.normal(0, 0.4, size=len(cluster))
+    )
+    data = pd.DataFrame(
+        {
+            "cluster": cluster,
+            "treatment": treatment,
+            "outcome": outcome,
+            "x": np.repeat(cluster_x, rows_per_cluster),
+            "policy": policy,
+        }
+    )
+
+    grouped = cross_fitted_policy_value(
+        data, "treatment", "outcome", ["x"], "policy", folds=5, seed=19, cluster="cluster"
+    )
+    row_iid = cross_fitted_policy_value(
+        data, "treatment", "outcome", ["x"], "policy", folds=5, seed=19
+    )
+
+    assert grouped.policy.estimate == pytest.approx(3.0, abs=0.25)
+    assert grouped.treat_none.estimate == pytest.approx(1.0, abs=0.25)
+    assert grouped.improvement_vs_treat_none.estimate == pytest.approx(2.0, abs=0.5)
+    assert grouped.policy.se > row_iid.policy.se
+    assert grouped.improvement_vs_treat_none.se > row_iid.improvement_vs_treat_none.se
+    assert grouped.policy.diagnostics["cluster_column"] == "cluster"
+    assert grouped.policy.diagnostics["n_clusters"] == n_clusters
+    assert grouped.policy.diagnostics["standard_error_type"] == "cluster-robust CR1"
+
+
+def test_clustered_fold_assignment_never_splits_a_cluster() -> None:
+    cluster_ids = np.repeat(np.arange(12), 4)
+    treatment = np.tile([0, 0, 1, 1], 12)
+    folds = _clustered_policy_folds(treatment, cluster_ids, 12, folds=4, seed=6)
+
+    for cluster_id in np.unique(cluster_ids):
+        assert len(np.unique(folds[cluster_ids == cluster_id])) == 1
+    assert set(np.unique(folds)) == {0, 1, 2, 3}
+
+
+def test_clustered_policy_rejects_missing_or_model_cluster_ids() -> None:
+    data = make_policy_data(400).assign(cluster=np.arange(400))
+    missing_cluster = data.copy()
+    missing_cluster.loc[0, "cluster"] = np.nan
+    with pytest.raises(ValueError, match="Cluster identifiers must not be missing"):
+        cross_fitted_policy_value(
+            missing_cluster,
+            "treatment",
+            "outcome",
+            ["x"],
+            "policy",
+            cluster="cluster",
+        )
+    with pytest.raises(ValueError, match="model variables"):
+        cross_fitted_policy_value(
+            data, "treatment", "outcome", ["x", "cluster"], "policy", cluster="cluster"
+        )
+
+
+def test_clustered_policy_requires_enough_clusters_and_treatment_clusters() -> None:
+    data = make_policy_data(100).assign(cluster=np.repeat(np.arange(20), 5))
+    with pytest.raises(ValueError, match="at least folds clusters"):
+        cross_fitted_policy_value(
+            data, "treatment", "outcome", ["x"], "policy", folds=21, cluster="cluster"
+        )
+    data["cluster"] = np.tile(np.arange(4), 25)
+    data["treatment"] = (data["cluster"] >= 2).astype(int)
+    with pytest.raises(ValueError, match="Each treatment group must occur in at least folds clusters"):
+        cross_fitted_policy_value(
+            data, "treatment", "outcome", ["x"], "policy", folds=3, cluster="cluster"
+        )

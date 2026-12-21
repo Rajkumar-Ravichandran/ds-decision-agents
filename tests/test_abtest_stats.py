@@ -91,6 +91,28 @@ def test_complete_randomization_test_preserves_treated_counts_within_blocks():
     assert result["p_value"] == pytest.approx(0.5)
 
 
+def test_blocked_randomization_weights_blocks_by_cluster_count_and_limits_assignments():
+    data = pd.DataFrame(
+        {
+            "site": ["a0", "a1", "b0", "b1", "b2"],
+            "block": ["a", "a", "b", "b", "b"],
+            "arm": ["control", "treatment", "control", "control", "treatment"],
+            "outcome": [0.0, 4.0, 0.0, 0.0, 3.0],
+        }
+    )
+
+    result = complete_randomization_test(data, "outcome", "site", "arm", block="block")
+
+    assert result["n_blocks"] == 2
+    assert result["assignments_enumerated"] == 6
+    assert result["diff"] == pytest.approx(3.4)
+    assert result["p_value"] == pytest.approx(1 / 6)
+    with pytest.raises(ValueError, match="needs 6 assignments.*max_assignments=5"):
+        complete_randomization_test(
+            data, "outcome", "site", "arm", block="block", max_assignments=5
+        )
+
+
 def test_complete_randomization_test_rejects_clusters_crossing_blocks():
     data = pd.DataFrame(
         {

@@ -4,7 +4,7 @@ This repo grades **decision quality** on simulators (A/B, RCA, causal). Sibling 
 
 | Repo | What it adds |
 |------|----------------|
-| [TraceBench](https://github.com/Rajkumar-Ravichandran/TraceBench) | Deterministic OTLP trace regression; context benchmarks with evidence gates ([PR #79](https://github.com/Rajkumar-Ravichandran/TraceBench/pull/79) log-dedupe trend) |
+| [TraceBench](https://github.com/Rajkumar-Ravichandran/TraceBench) | OTLP/context/harness hub: [`integrations/PORTFOLIO_EVALS.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_EVALS.md) |
 | [knowledge-graph-data-agent](https://github.com/Rajkumar-Ravichandran/knowledge-graph-data-agent) | KG-backed SQL agent; tool-output compression with required metric phrases ([PR #137](https://github.com/Rajkumar-Ravichandran/knowledge-graph-data-agent/pull/137)) |
 
 ## How they compose

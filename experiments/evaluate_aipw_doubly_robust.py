@@ -50,12 +50,19 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         for row in successful
         if row["share_clipped_propensity"] is not None
     ]
+    attempted = len(rows)
+    success_count = len(successful)
     return {
-        "replicates": len(rows),
-        "successful": len(successful),
-        "failures": len(rows) - len(successful),
-        "coverage": covered / len(successful) if successful else None,
-        "coverage_wilson_95": _wilson(covered, len(successful)),
+        "replicates": attempted,
+        "successful": success_count,
+        "failures": attempted - success_count,
+        "success_rate": success_count / attempted if attempted else None,
+        "success_rate_wilson_95": _wilson(success_count, attempted),
+        "covered": covered,
+        "coverage": covered / success_count if successful else None,
+        "coverage_wilson_95": _wilson(covered, success_count),
+        "usable_coverage_rate": covered / attempted if attempted else None,
+        "usable_coverage_wilson_95": _wilson(covered, attempted),
         "bias": float(np.mean(errors)) if errors else None,
         "rmse": float(np.sqrt(np.mean(np.square(errors)))) if errors else None,
         "mean_share_clipped_propensity": (
@@ -66,7 +73,9 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def run(replicates: int, n: int, seed: int) -> dict[str, Any]:
     if replicates < 1 or n < 100 or seed < 0:
-        raise ValueError("replicates must be positive, n must be at least 100, and seed non-negative")
+        raise ValueError(
+            "replicates must be positive, n must be at least 100, and seed non-negative"
+        )
     cases = {
         "correct_outcome_misspecified_propensity": {},
         "correct_propensity_misspecified_outcome": {},
@@ -86,23 +95,27 @@ def run(replicates: int, n: int, seed: int) -> dict[str, Any]:
                         estimate = estimator(frame, "t", "y", ["x"], seed=seed + replicate)
                     else:
                         estimate = estimator(frame, "t", "y", ["x"])
-                    results[name].append({
-                        "estimate": estimate.estimate,
-                        "truth": truth,
-                        "covered": estimate.ci_low <= truth <= estimate.ci_high,
-                        "share_clipped_propensity": estimate.diagnostics.get(
-                            "share_clipped_propensity"
-                        ),
-                        "error": None,
-                    })
+                    results[name].append(
+                        {
+                            "estimate": estimate.estimate,
+                            "truth": truth,
+                            "covered": estimate.ci_low <= truth <= estimate.ci_high,
+                            "share_clipped_propensity": estimate.diagnostics.get(
+                                "share_clipped_propensity"
+                            ),
+                            "error": None,
+                        }
+                    )
                 except Exception as exc:  # noqa: BLE001 - retain estimator failure rates
-                    results[name].append({
-                        "estimate": None,
-                        "truth": truth,
-                        "covered": False,
-                        "share_clipped_propensity": None,
-                        "error": f"{type(exc).__name__}: {exc}",
-                    })
+                    results[name].append(
+                        {
+                            "estimate": None,
+                            "truth": truth,
+                            "covered": False,
+                            "share_clipped_propensity": None,
+                            "error": f"{type(exc).__name__}: {exc}",
+                        }
+                    )
         cases[case] = {name: _summarize(rows) for name, rows in results.items()}
     return {
         "protocol": {
@@ -140,28 +153,54 @@ def _markdown(result: dict[str, Any]) -> str:
         f"per case, and `{protocol['sample_size']}` rows per replicate.",
         "",
         "The cases check AIPW when one nuisance model is correct and the other is misspecified. "
-        "Intervals use the estimator's normal approximation. Coverage intervals are Wilson 95% "
-        "intervals over successful replications. Mean clipping is reported for AIPW.",
+        "Intervals use the estimator's normal approximation. Coverage is conditional on a "
+        "successful estimate. Success rate includes every attempted replication. Usable coverage "
+        "is the share of all attempts that produced an interval covering the truth. Wilson 95% "
+        "intervals are reported for all three rates. Mean clipping is reported for AIPW.",
         "",
-        "| Case | Estimator | Coverage | Wilson 95% interval | Bias | RMSE | Mean clipped share | Failures |",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
+        "| Case | Estimator | Conditional coverage | Coverage Wilson 95% | Success rate | "
+        "Success Wilson 95% | Usable coverage | Usable coverage Wilson 95% | Bias | RMSE | "
+        "Mean clipped share |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for case, models in result["results"].items():
         for method, metrics in models.items():
             coverage = metrics["coverage"]
             interval = metrics["coverage_wilson_95"]
+            success = metrics["success_rate"]
+            success_interval = metrics["success_rate_wilson_95"]
+            usable_coverage = metrics["usable_coverage_rate"]
+            usable_interval = metrics["usable_coverage_wilson_95"]
             if coverage is None or interval is None:
-                coverage_text = interval_text = bias_text = rmse_text = "n/a"
+                coverage_text = coverage_interval_text = bias_text = rmse_text = "n/a"
             else:
-                coverage_text = f"{coverage:.3f}"
-                interval_text = f"{interval[0]:.3f}–{interval[1]:.3f}"
+                coverage_text = f"{coverage:.3f} ({metrics['covered']}/{metrics['successful']})"
+                coverage_interval_text = f"{interval[0]:.3f}–{interval[1]:.3f}"
                 bias_text = f"{metrics['bias']:.3f}"
                 rmse_text = f"{metrics['rmse']:.3f}"
+            success_text = f"{success:.3f}" if success is not None else "n/a"
+            success_interval_text = (
+                f"{success_interval[0]:.3f}–{success_interval[1]:.3f}"
+                if success_interval is not None
+                else "n/a"
+            )
+            usable_coverage_text = (
+                f"{usable_coverage:.3f} ({metrics['covered']}/{metrics['replicates']})"
+                if usable_coverage is not None
+                else "n/a"
+            )
+            usable_interval_text = (
+                f"{usable_interval[0]:.3f}–{usable_interval[1]:.3f}"
+                if usable_interval is not None
+                else "n/a"
+            )
             clipped = metrics["mean_share_clipped_propensity"]
             clipped_text = f"{clipped:.3f}" if clipped is not None else "n/a"
             lines.append(
-                f"| `{case}` | `{method}` | {coverage_text} | {interval_text} | "
-                f"{bias_text} | {rmse_text} | {clipped_text} | {metrics['failures']} |"
+                f"| `{case}` | `{method}` | {coverage_text} | {coverage_interval_text} | "
+                f"{success_text} ({metrics['successful']}/{metrics['replicates']}) | "
+                f"{success_interval_text} | {usable_coverage_text} | {usable_interval_text} | "
+                f"{bias_text} | {rmse_text} | {clipped_text} |"
             )
     lines.extend(["", "## Limits", ""])
     lines.extend(f"- {limit}" for limit in protocol["limits"])

@@ -179,9 +179,11 @@ scores, so inspect `share_clipped_propensity` in the tool diagnostics. The two s
 no clipped predictions. The current implementation uses linear nuisance models. Tests
 cover recovery when either one of the two model types is misspecified. No benchmark performance result
 is claimed for an LLM using this tool. The [reproducible 100-replicate simulation](docs/evaluations/aipw-crossfit-20261217/aipw-simulation.md)
-shows 96% interval coverage and RMSE 0.048 for AIPW when the outcome model is correct and the
-propensity model is misspecified. When the propensity model is correct and the outcome model is
-misspecified, AIPW coverage is 95% with RMSE 0.343, while IPW coverage is 96% with RMSE 0.271.
+reports coverage conditional on estimator success, estimator success rate, and the share of all
+attempts that produced a covering interval. It shows 96% conditional interval coverage and RMSE
+0.048 for AIPW when the outcome model is correct and the propensity model is misspecified. When
+the propensity model is correct and the outcome model is misspecified, AIPW conditional coverage
+is 95% with RMSE 0.343, while IPW conditional coverage is 96% with RMSE 0.271.
 This illustrates that AIPW can retain coverage under the tested misspecification, but it does not
 always reduce error versus a correctly specified single nuisance model. The Wilson intervals are
 wide at 100 repetitions, and these simulated results do not establish performance on real data.

@@ -101,6 +101,29 @@ class EventStudy:
         return result
 
 
+@dataclass
+class PolicyValueResult:
+    """Doubly robust value estimates for a fixed binary policy and two baselines."""
+
+    policy: Estimate
+    treat_all: Estimate
+    treat_none: Estimate
+    improvement_vs_treat_all: Estimate
+    improvement_vs_treat_none: Estimate
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            name: estimate.to_dict()
+            for name, estimate in (
+                ("policy", self.policy),
+                ("treat_all", self.treat_all),
+                ("treat_none", self.treat_none),
+                ("improvement_vs_treat_all", self.improvement_vs_treat_all),
+                ("improvement_vs_treat_none", self.improvement_vs_treat_none),
+            )
+        }
+
+
 def _round(x: Any, digits: int = 4) -> Any:
     if isinstance(x, float):
         return round(x, digits) if np.isfinite(x) else x
@@ -595,6 +618,142 @@ def cross_fitted_aipw(
             "max_abs_smd_before": max_abs_smd(before),
             "max_abs_smd_after": max_abs_smd(after),
         },
+    )
+
+
+def cross_fitted_policy_value(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    covariates: list[str],
+    policy: str,
+    folds: int = 5,
+    seed: int = 0,
+    clip: float = 0.01,
+) -> PolicyValueResult:
+    """Estimate value for a fixed binary treatment rule with cross-fitted DR scores.
+
+    The policy column must contain only pre-treatment decisions from a frozen or independently
+    trained rule. Under iid sampling, unconfoundedness, overlap, and correct specification of
+    either the propensity model or both outcome models, the scores estimate mean outcomes under
+    the policy, treat-all, and treat-none rules. The interval uses the empirical standard error
+    of each score; paired policy lifts use the row-wise score difference. This parametric
+    implementation does not fix misspecified nuisance models or positivity failures.
+    """
+    clip = _validate_clip(clip)
+    if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
+        raise ValueError("folds must be an integer of at least 2")
+    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    if not isinstance(policy, str) or not policy.strip():
+        raise ValueError("policy must name a column with binary treatment decisions")
+    _validate_covariates(covariates, {treatment, outcome, policy})
+    if policy not in df.columns:
+        raise KeyError(f"Unknown policy column: {policy}")
+
+    t = _binary(df, treatment)
+    y = _numeric(df, [outcome])[outcome].to_numpy()
+    policy_values = _numeric(df, [policy])[policy].to_numpy()
+    if not np.isin(policy_values, [0.0, 1.0]).all():
+        raise ValueError("Policy decisions must be binary 0/1 values")
+    decisions = policy_values.astype(int)
+    x = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(t), 0))
+    arm_counts = np.bincount(t.astype(int), minlength=2)
+    if (arm_counts < folds).any():
+        raise ValueError("Each treatment group needs at least one observation per fold")
+
+    rng = np.random.default_rng(seed)
+    fold_id = np.empty(len(t), dtype=int)
+    for arm in (0, 1):
+        indices = rng.permutation(np.flatnonzero(t == arm))
+        fold_id[indices] = np.arange(len(indices)) % folds
+
+    design = np.column_stack((np.ones(len(t)), x))
+    raw_e = np.empty(len(t), dtype=float)
+    mu0 = np.empty(len(t), dtype=float)
+    mu1 = np.empty(len(t), dtype=float)
+    for fold in range(folds):
+        train = fold_id != fold
+        test = ~train
+        train_counts = np.bincount(t[train].astype(int), minlength=2)
+        if (train_counts < x.shape[1] + 2).any():
+            raise ValueError(
+                "Each fold needs at least covariates + 2 training observations "
+                "in each treatment group"
+            )
+        if x.shape[1]:
+            propensity = sm.Logit(t[train], design[train]).fit(disp=0, maxiter=200)
+            if not propensity.mle_retvals.get("converged", False):
+                raise RuntimeError("Cross-fitted logistic propensity model did not converge")
+            raw_e[test] = propensity.predict(design[test])
+        else:
+            raw_e[test] = t[train].mean()
+        for arm, predictions in ((0, mu0), (1, mu1)):
+            arm_train = train & (t == arm)
+            coefficients, _, rank, _ = np.linalg.lstsq(
+                design[arm_train], y[arm_train], rcond=None
+            )
+            if rank < design.shape[1]:
+                raise ValueError("Cross-fitted outcome model design is rank deficient")
+            predictions[test] = design[test] @ coefficients
+
+    if not np.isfinite(raw_e).all() or (raw_e < 0).any() or (raw_e > 1).any():
+        raise ValueError("Cross-fitted propensity predictions must be finite probabilities")
+    if not np.isfinite(mu0).all() or not np.isfinite(mu1).all():
+        raise ValueError("Cross-fitted outcome predictions must be finite")
+
+    e = np.clip(raw_e, clip, 1 - clip)
+
+    def scores_for(rule: np.ndarray) -> np.ndarray:
+        predicted = np.where(rule == 1, mu1, mu0)
+        probability = np.where(rule == 1, e, 1 - e)
+        score = predicted + (t == rule) * (y - predicted) / probability
+        if not np.isfinite(score).all():
+            raise ValueError("Cross-fitted policy value scores must be finite")
+        return score
+
+    policy_scores = scores_for(decisions)
+    treat_all_scores = scores_for(np.ones(len(t), dtype=int))
+    treat_none_scores = scores_for(np.zeros(len(t), dtype=int))
+    policy_probability = np.where(decisions == 1, e, 1 - e)
+    matched_weights = 1 / policy_probability[t == decisions]
+
+    def score_estimate(name: str, values: np.ndarray, diagnostics: dict[str, Any]) -> Estimate:
+        estimate = float(values.mean())
+        se = float(values.std(ddof=1) / np.sqrt(len(values)))
+        lo, hi = _interval(estimate, se)
+        return Estimate(name, estimate, se, lo, hi, len(values), diagnostics)
+
+    diagnostics = {
+        "policy_column": policy,
+        "covariates": list(covariates),
+        "folds": int(folds),
+        "seed": int(seed),
+        "propensity_model": "logistic regression",
+        "outcome_model": "separate linear regression by treatment arm",
+        "policy_treated_share": float(decisions.mean()),
+        "observed_treated_share": float(t.mean()),
+        "matched_rows": int(np.sum(t == decisions)),
+        "share_extreme_propensity": float(((raw_e < 0.05) | (raw_e > 0.95)).mean()),
+        "share_clipped_propensity": float(((raw_e < clip) | (raw_e > 1 - clip)).mean()),
+        "minimum_policy_probability": float(policy_probability.min()),
+        "max_policy_weight": float(matched_weights.max()) if matched_weights.size else None,
+        "policy_weight_ess": (
+            float(matched_weights.sum() ** 2 / np.square(matched_weights).sum())
+            if matched_weights.size
+            else None
+        ),
+    }
+
+    def paired_lift(name: str, baseline_scores: np.ndarray) -> Estimate:
+        return score_estimate(name, policy_scores - baseline_scores, diagnostics)
+
+    return PolicyValueResult(
+        policy=score_estimate("dr_policy_value", policy_scores, diagnostics),
+        treat_all=score_estimate("dr_treat_all_value", treat_all_scores, diagnostics),
+        treat_none=score_estimate("dr_treat_none_value", treat_none_scores, diagnostics),
+        improvement_vs_treat_all=paired_lift("dr_policy_minus_treat_all", treat_all_scores),
+        improvement_vs_treat_none=paired_lift("dr_policy_minus_treat_none", treat_none_scores),
     )
 
 

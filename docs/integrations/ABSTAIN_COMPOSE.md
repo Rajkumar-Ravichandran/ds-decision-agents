@@ -2,6 +2,18 @@
 
 Causal and A/B simulators grade **ship / hold / abstain** with known truth. TraceBench [`EVIDENCE_LEDGERS`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/EVIDENCE_LEDGERS.md) uses the same discipline on GUI trajectories: **false success** when the agent answers instead of abstaining.
 
+## TraceBench discover rollup
+
+Per-case rows → portable JSON → `abstain-discover-import` ([TraceBench `ABSTAIN_DISCOVER.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/ABSTAIN_DISCOVER.md)):
+
+```bash
+python3 eval/build_abstain_discover_summary.py \
+  --run-id ds-abstain-offline \
+  --rows examples/abstain/case-rows-sketch.json \
+  --out /tmp/abstain-portable.json
+tracebench abstain-discover-import /tmp/abstain-portable.json --json-out /tmp/abstain-discover.json
+```
+
 ## Offline abstain gate report
 
 From causal evaluation rows (`abstained`, `should_abstain` booleans per scenario):

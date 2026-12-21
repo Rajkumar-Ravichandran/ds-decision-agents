@@ -4,7 +4,7 @@ When an agent influences **ship / hold / abstain**, decision simulators here sup
 
 ## Order (portfolio)
 
-1. **Causal / A/B simulators** — `abstain_portfolio_export` when scenarios are not identifiable ([`ABSTAIN_COMPOSE.md`](ABSTAIN_COMPOSE.md)).
+1. **Causal / A/B simulators** — `abstain_portfolio_export` when scenarios are not identifiable ([`ABSTAIN_COMPOSE.md`](ABSTAIN_COMPOSE.md)); discover rollup via `build_abstain_discover_summary.py` → `abstain-discover-import` ([`ABSTAIN_DISCOVER.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/ABSTAIN_DISCOVER.md)).
 2. **Tool-output context** — KGA export → TraceBench `context-benchmark` (required evidence recall).
 3. **Tool–user policy sims** — Portable τ-bench summaries → `tau2-discover-import` ([TraceBench `TAU2_BENCH.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/TAU2_BENCH.md)).
 4. **Harness / sandbox tasks** — Terminal-Bench path picker: TraceBench [`TERMINAL_BENCH_COMPOSE.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/TERMINAL_BENCH_COMPOSE.md). Harbor run → `harbor-run-discover-import`; RSI Eval → `rsi-eval-discover-import` ([`RSI_EVAL.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/RSI_EVAL.md)); paired A/B via `harness-import-harbor-paired` ([`HARBOR_RUN_DISCOVER.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/HARBOR_RUN_DISCOVER.md)).

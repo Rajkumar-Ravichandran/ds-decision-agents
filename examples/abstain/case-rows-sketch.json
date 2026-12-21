@@ -1,0 +1,21 @@
+{
+  "agent_label": "ds-decision/rules_policy/sketch",
+  "case_results": [
+    {
+      "case_id": "causal-unidentified-vendor",
+      "should_abstain": true,
+      "abstained": true
+    },
+    {
+      "case_id": "causal-confounded-channel",
+      "should_abstain": true,
+      "abstained": false,
+      "failure_reason": "shipped hold/launch despite non-identifiable SCM path"
+    },
+    {
+      "case_id": "ab-randomized-clean",
+      "should_abstain": false,
+      "abstained": false
+    }
+  ]
+}

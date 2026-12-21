@@ -209,7 +209,9 @@ def test_clustered_policy_requires_enough_clusters_and_treatment_clusters() -> N
         )
     data["cluster"] = np.tile(np.arange(4), 25)
     data["treatment"] = (data["cluster"] >= 2).astype(int)
-    with pytest.raises(ValueError, match="Each treatment group must occur in at least folds clusters"):
+    with pytest.raises(
+        ValueError, match="Each treatment group must occur in at least folds clusters"
+    ):
         cross_fitted_policy_value(
             data, "treatment", "outcome", ["x"], "policy", folds=3, cluster="cluster"
         )

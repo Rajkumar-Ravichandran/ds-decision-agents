@@ -121,9 +121,7 @@ def test_comparison_pairs_multiple_model_seeds_within_each_scenario(tmp_path):
         ("guided", "guided", "comparison run must use"),
     ],
 )
-def test_comparison_rejects_wrong_run_styles(
-    tmp_path, guided_style, unprescribed_style, message
-):
+def test_comparison_rejects_wrong_run_styles(tmp_path, guided_style, unprescribed_style, message):
     guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
     _make_run(guided, guided_style, _rows())
     _make_run(unprescribed, unprescribed_style, _rows())

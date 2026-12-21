@@ -61,8 +61,7 @@ def validate_resume_config(
 ) -> None:
     """Reject resume when existing trace or result rows belong to another configuration."""
     has_prior_artifacts = any(
-        path.exists() and path.stat().st_size > 0
-        for path in (Path(event_path), Path(results_path))
+        path.exists() and path.stat().st_size > 0 for path in (Path(event_path), Path(results_path))
     )
     if not has_prior_artifacts:
         return

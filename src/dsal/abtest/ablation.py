@@ -102,20 +102,26 @@ def _read_rows(path: Path, expected_style: str) -> dict[tuple[str, int], dict[st
             or not row["acceptable"]
             or any(not isinstance(value, str) for value in row["acceptable"])
         ):
-            raise ValueError(f"{path}, line {line_number}: acceptable must be a non-empty string list")
+            raise ValueError(
+                f"{path}, line {line_number}: acceptable must be a non-empty string list"
+            )
         for field in ("correct", "false_ship", "rules_correct", "plan_frozen"):
             if not isinstance(row[field], bool):
                 raise ValueError(f"{path}, line {line_number}: {field} must be boolean")
         for field in ("gate_refusals", "n_steps", "prompt_tokens", "completion_tokens"):
             value = row[field]
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise ValueError(f"{path}, line {line_number}: {field} must be a non-negative integer")
+                raise ValueError(
+                    f"{path}, line {line_number}: {field} must be a non-negative integer"
+                )
         for field in ("citation_validity", "latency_s"):
             value = row[field]
             if isinstance(value, bool) or not isinstance(value, int | float):
                 raise ValueError(f"{path}, line {line_number}: {field} must be numeric")
             if not math.isfinite(value) or value < 0:
-                raise ValueError(f"{path}, line {line_number}: {field} must be finite and non-negative")
+                raise ValueError(
+                    f"{path}, line {line_number}: {field} must be finite and non-negative"
+                )
         if row["citation_validity"] > 1:
             raise ValueError(f"{path}, line {line_number}: citation_validity must be at most 1")
         rows[key] = row
@@ -233,10 +239,16 @@ def compare_run_directories(guided_dir: Path, unprescribed_dir: Path) -> dict[st
             raise ValueError("one scenario ID maps to multiple trap families")
         by_family[family].extend(pairs)
         guided_accuracy.append(float(np.mean([control["correct"] for control, _ in pairs])))
-        unprescribed_accuracy.append(float(np.mean([treatment["correct"] for _, treatment in pairs])))
+        unprescribed_accuracy.append(
+            float(np.mean([treatment["correct"] for _, treatment in pairs]))
+        )
         if pairs[0][0]["truth"] != "ship":
-            guided_false_ship.append(float(np.mean([control["false_ship"] for control, _ in pairs])))
-            unprescribed_false_ship.append(float(np.mean([treatment["false_ship"] for _, treatment in pairs])))
+            guided_false_ship.append(
+                float(np.mean([control["false_ship"] for control, _ in pairs]))
+            )
+            unprescribed_false_ship.append(
+                float(np.mean([treatment["false_ship"] for _, treatment in pairs]))
+            )
 
     family_metrics = {}
     for family, pairs in sorted(by_family.items()):

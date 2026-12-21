@@ -89,7 +89,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     run_id = args.run_id.strip()
     if not run_id:
-        print(json.dumps({"status": "error", "error": "run_id must be a non-empty string"}), file=sys.stderr)
+        print(
+            json.dumps({"status": "error", "error": "run_id must be a non-empty string"}),
+            file=sys.stderr,
+        )
         return 1
     try:
         if args.rows.resolve() == args.out.resolve():
@@ -113,11 +116,16 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(json.dumps({"status": "error", "error": str(exc)}, sort_keys=True), file=sys.stderr)
         return 1
-    print(json.dumps({
-        "status": "ok",
-        "out": str(args.out),
-        "false_successes": payload["summary"]["false_successes"],
-    }, sort_keys=True))
+    print(
+        json.dumps(
+            {
+                "status": "ok",
+                "out": str(args.out),
+                "false_successes": payload["summary"]["false_successes"],
+            },
+            sort_keys=True,
+        )
+    )
     return 0
 
 

@@ -36,9 +36,7 @@ def build_abstain_gate_report(
         raise ValueError("report_id must be a non-empty string")
     false_successes = false_success_count(rows)
     should_abstain = sum(1 for row in rows if row["should_abstain"])
-    abstained_when_should = sum(
-        1 for row in rows if row["should_abstain"] and row["abstained"]
-    )
+    abstained_when_should = sum(1 for row in rows if row["should_abstain"] and row["abstained"])
     recall = abstained_when_should / should_abstain if should_abstain else None
     return {
         "schema_version": 1,
@@ -47,9 +45,7 @@ def build_abstain_gate_report(
         "cases": len(rows),
         "underlying_should_abstain": should_abstain,
         "false_successes": false_successes,
-        "false_success_rate": (
-            false_successes / should_abstain if should_abstain else None
-        ),
+        "false_success_rate": (false_successes / should_abstain if should_abstain else None),
         "abstention_recall": recall,
         "gate": {
             "status": "pass" if false_successes == 0 else "fail",

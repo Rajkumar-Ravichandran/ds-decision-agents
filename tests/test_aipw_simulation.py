@@ -96,6 +96,7 @@ def test_poor_overlap_case_reports_weight_and_effective_sample_diagnostics():
     assert metrics["mean_ess_treated"] < 150
     assert metrics["mean_ess_control"] < 150
     assert metrics["mean_max_weight"] > 10
-    assert "finite-sample overlap stress test" in result["protocol"]["cases"][
-        "poor_overlap_correct_nuisance_models"
-    ]
+    assert (
+        "finite-sample overlap stress test"
+        in result["protocol"]["cases"]["poor_overlap_correct_nuisance_models"]
+    )

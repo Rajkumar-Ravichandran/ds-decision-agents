@@ -52,9 +52,7 @@ def preregistration_tool_gate(tool_names: list[str]) -> bool:
         return False
     freeze_index = tool_names.index("freeze_plan")
     return all(
-        tool_names.index(name) > freeze_index
-        for name in tool_names
-        if name in OUTCOME_TOOLS
+        tool_names.index(name) > freeze_index for name in tool_names if name in OUTCOME_TOOLS
     )
 
 

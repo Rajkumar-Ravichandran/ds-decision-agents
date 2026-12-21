@@ -28,7 +28,9 @@ def _report(scenario, *, correct):
                 "mechanism": cause.mechanism,
             }
             for cause in truth.root_causes
-        ] if correct else [],
+        ]
+        if correct
+        else [],
     }
 
 

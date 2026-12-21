@@ -17,7 +17,7 @@ This repo grades **decision quality** on simulators (A/B, RCA, causal). Sibling 
 
 ## Trend radar
 
-Rising OSS in agent evals (SkillEvaluator, Headroom-style compression, DeepEval agentic metrics) is triaged in the improvement workspace `github-portfolio/TREND_LEDGER.jsonl`. Integrations land as measured twists, not token-savings claims.
+Rising OSS in agent evals (SkillEvaluator, Headroom-style compression, DeepEval, Roller harness collects, need graphs, agent-crop friction) is triaged in the improvement workspace `github-portfolio/TREND_LEDGER.jsonl`. Integrations land as measured twists, not token-savings claims.
 
 **DeepEval (Dec 2025):** deterministic simulator goldens — see [`integrations/DEEPEVAL.md`](integrations/DEEPEVAL.md).
 

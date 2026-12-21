@@ -416,7 +416,7 @@ class CausalTools:
     ) -> str:
         unit, time = self._panel()
         df, sample = self._rows(subgroup_column, subgroup_value, exclude_periods)
-        out = est.event_study(df, unit, time, self.t, self.y).to_dict()
+        out = est.event_study(df, unit, time, self.t, self.y).to_dict(include_honest_did=True)
         if sample["subgroup"] or sample["excluded_periods"]:
             out["sample"] = sample
         return self._record("pretrend_test", out)
@@ -509,7 +509,8 @@ class CausalTools:
             Tool(
                 "pretrend_test",
                 "Event-study coefficients by period and a joint test that pre-treatment "
-                "coefficients are zero (parallel pre-trends).",
+                "coefficients are zero (parallel pre-trends), plus ordered coefficient and "
+                "clustered covariance inputs for HonestDiD sensitivity analysis when periods fit.",
                 panel,
                 self.pretrend_test,
             ),

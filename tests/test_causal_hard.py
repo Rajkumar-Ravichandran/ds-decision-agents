@@ -83,7 +83,7 @@ def test_standard_prompt_and_tool_schemas_are_unchanged():
     assert system_prompt(sc) == SYSTEM
     assert (
         hashlib.sha256(text.encode()).hexdigest()
-        == "d80101fb4547bdbb1909eb53755bd5f5296fdceec6fb7fa7a250a4599e73a8a5"
+        == "bc8f959a422a95c2622a6f65c02a203df5780e50e96b202f19891c12352de3cf"
     )
 
 

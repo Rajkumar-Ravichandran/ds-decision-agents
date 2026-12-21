@@ -293,6 +293,15 @@ def test_event_study_pretrend_wald_matches_statsmodels(panel):
     wald = ref.wald_test("g0 = 0, g1 = 0", use_f=True, scalar=True)
     assert es.pretrend_f == pytest.approx(float(wald.statistic))
     assert es.pretrend_p > 0.01
+    inputs = es.honest_did_inputs()
+    names = ["g0", "g1", "g3", "g4", "g5"]
+    assert inputs["betahat"] == pytest.approx(ref.params[names].to_numpy())
+    assert inputs["sigma"] == pytest.approx(ref.cov_params().loc[names, names].to_numpy())
+    assert inputs["num_pre_periods"] == 2
+    assert inputs["num_post_periods"] == 3
+    assert inputs["coefficient_periods"] == [0, 1, 3, 4, 5]
+    assert "honest_did_inputs" not in es.to_dict()
+    assert es.to_dict(include_honest_did=True)["honest_did_inputs"] == inputs
 
 
 def test_event_study_orders_numeric_string_periods_numerically():
@@ -317,6 +326,9 @@ def test_event_study_orders_numeric_string_periods_numerically():
     assert result.reference_period == "3"
     assert [item["period"] for item in result.coefficients] == ["1", "2", "10", "11", "12"]
     assert [item["period"] for item in result.coefficients if item["pre"]] == ["1", "2"]
+    output = result.to_dict(include_honest_did=True)
+    assert "honest_did_inputs" not in output
+    assert "equally spaced" in output["honest_did_inputs_unavailable"]
 
 
 def test_event_study_rejects_staggered_adoption(panel):

@@ -41,9 +41,64 @@ class EventStudy:
     pretrend_f: float
     pretrend_p: float
     pretrend_df: tuple[int, int]
+    coefficient_covariance: list[list[float]] = field(repr=False)
 
-    def to_dict(self) -> dict[str, Any]:
-        return _round(asdict(self))
+    def honest_did_inputs(self) -> dict[str, Any]:
+        """Return the ordered event-study vector and covariance for HonestDiD in R."""
+        pre = [row for row in self.coefficients if row["pre"]]
+        post = [row for row in self.coefficients if not row["pre"]]
+        if not pre or not post:
+            raise ValueError("HonestDiD export needs pre-treatment and post-treatment coefficients")
+        periods = (
+            [row["period"] for row in pre]
+            + [self.reference_period]
+            + [row["period"] for row in post]
+        )
+        try:
+            numeric_periods = np.asarray([float(period) for period in periods], dtype=float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "HonestDiD export needs numeric, equally spaced period labels"
+            ) from exc
+        if not np.isfinite(numeric_periods).all():
+            raise ValueError("HonestDiD export needs numeric, equally spaced period labels")
+        gaps = np.diff(numeric_periods)
+        if len(gaps) and (gaps[0] <= 0 or not np.allclose(gaps, gaps[0])):
+            raise ValueError("HonestDiD export needs numeric, equally spaced period labels")
+        if len(self.coefficient_covariance) != len(self.coefficients) or any(
+            len(row) != len(self.coefficients) for row in self.coefficient_covariance
+        ):
+            raise ValueError("Event-study covariance does not match the coefficient vector")
+        return {
+            "schema_version": 1,
+            "method": "Two-way fixed-effects event study, standard errors clustered by unit",
+            "reference_period": _py(self.reference_period),
+            "first_treated_period": _py(self.first_treated_period),
+            "coefficient_periods": [_py(row["period"]) for row in self.coefficients],
+            "betahat": [float(row["coef"]) for row in self.coefficients],
+            "sigma": self.coefficient_covariance,
+            "num_pre_periods": len(pre),
+            "num_post_periods": len(post),
+        }
+
+    def to_dict(self, *, include_honest_did: bool = False) -> dict[str, Any]:
+        result = _round(
+            {
+                "reference_period": self.reference_period,
+                "first_treated_period": self.first_treated_period,
+                "coefficients": self.coefficients,
+                "pretrend_f": self.pretrend_f,
+                "pretrend_p": self.pretrend_p,
+                "pretrend_df": self.pretrend_df,
+            }
+        )
+        if include_honest_did:
+            try:
+                # Keep the full-precision vector and covariance for downstream inference.
+                result["honest_did_inputs"] = self.honest_did_inputs()
+            except ValueError as exc:
+                result["honest_did_inputs_unavailable"] = str(exc)
+        return result
 
 
 def _round(x: Any, digits: int = 4) -> Any:
@@ -346,9 +401,7 @@ def cross_fitted_aipw(
             raw_e[test] = t[train].mean()
         for arm, predictions in ((0, mu0), (1, mu1)):
             arm_train = train & (t == arm)
-            coefficients, _, rank, _ = np.linalg.lstsq(
-                design[arm_train], y[arm_train], rcond=None
-            )
+            coefficients, _, rank, _ = np.linalg.lstsq(design[arm_train], y[arm_train], rcond=None)
             if rank < design.shape[1]:
                 raise ValueError("Cross-fitted outcome model design is rank deficient")
             predictions[test] = design[test] @ coefficients
@@ -570,7 +623,17 @@ def event_study(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome:
     q, g = len(pre_names), len(np.unique(groups))
     f = float(b @ np.linalg.solve(V, b) / q)
     p_value = float(stats.f.sf(f, q, g - 1))
-    return EventStudy(ref, first, coefs, f, p_value, (q, g - 1))
+    coefficient_names = list(names.values())
+    covariance = res.cov_params().loc[coefficient_names, coefficient_names].to_numpy(dtype=float)
+    return EventStudy(
+        ref,
+        first,
+        coefs,
+        f,
+        p_value,
+        (q, g - 1),
+        covariance.tolist(),
+    )
 
 
 def first_stage(

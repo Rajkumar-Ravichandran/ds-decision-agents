@@ -174,6 +174,30 @@ This illustrates that AIPW can retain coverage under the tested misspecification
 always reduce error versus a correctly specified single nuisance model. The Wilson intervals are
 wide at 100 repetitions, and these simulated results do not establish performance on real data.
 
+The causal `pretrend_test` tool also returns an `honest_did_inputs` object when period labels are
+numeric and equally spaced. It contains the ordered event-study coefficients and their full
+unit-clustered covariance matrix, with the omitted reference period excluded. You can pass it to
+the established [HonestDiD R package](https://github.com/asheshrambachan/HonestDiD) to test how
+your conclusion changes when parallel trends may be violated. DS Decision Agents does not claim that the
+ordinary pre-trend test proves parallel trends. The export is unavailable for nonnumeric or
+unequally spaced periods because the HonestDiD input would need a valid period scale.
+
+```r
+library(HonestDiD)
+library(jsonlite)
+
+# Save the JSON returned by the causal pretrend_test tool as pretrend.json.
+x <- fromJSON("pretrend.json")$honest_did_inputs
+robust <- createSensitivityResults_relativeMagnitudes(
+  betahat = unlist(x$betahat),
+  sigma = as.matrix(x$sigma),
+  numPrePeriods = x$num_pre_periods,
+  numPostPeriods = x$num_post_periods,
+  Mbarvec = seq(0, 2, by = 0.5)
+)
+print(robust)
+```
+
 Reproduce the simulation after setup:
 
 ```bash

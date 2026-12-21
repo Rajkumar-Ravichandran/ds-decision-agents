@@ -202,6 +202,150 @@ def regression_adjustment(
     )
 
 
+def ols_ovb_sensitivity(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    covariates: list[str],
+    *,
+    alpha: float = 0.05,
+    r2_treatment: float | None = None,
+    r2_outcome: float | None = None,
+) -> dict[str, Any]:
+    """Quantify OLS sensitivity to omitted confounding with partial-R² parameters.
+
+    This implements the Cinelli-Hazlett omitted-variable-bias formulas for classical OLS
+    standard errors. It is not calibrated for the HC1/clustered intervals returned by other
+    estimators in this module.
+    """
+    _validate_covariates(covariates, {treatment, outcome})
+    try:
+        alpha = float(alpha)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("alpha must be finite and strictly between 0 and 1") from exc
+    if not np.isfinite(alpha) or not 0 < alpha < 1:
+        raise ValueError("alpha must be finite and strictly between 0 and 1")
+    supplied = (r2_treatment is not None, r2_outcome is not None)
+    if supplied[0] != supplied[1]:
+        raise ValueError("r2_treatment and r2_outcome must be supplied together")
+
+    def partial_r2(value: float, name: str) -> float:
+        try:
+            result = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} must be finite and in [0, 1)") from exc
+        if not np.isfinite(result) or not 0 <= result < 1:
+            raise ValueError(f"{name} must be finite and in [0, 1)")
+        return result
+
+    if supplied[0]:
+        r2_treatment = partial_r2(r2_treatment, "r2_treatment")
+        r2_outcome = partial_r2(r2_outcome, "r2_outcome")
+
+    required = [treatment, outcome, *covariates]
+    data = _numeric(df, required)
+    if len(data) == 0:
+        raise ValueError("At least one observation is required")
+    t = data[treatment]
+    if not set(t.unique()) <= {0.0, 1.0} or t.nunique() != 2:
+        raise ValueError(f"{treatment} must be a 0/1 treatment indicator with both groups")
+
+    outcome_x = sm.add_constant(data[[treatment, *covariates]], has_constant="add")
+    treatment_x = sm.add_constant(data[covariates], has_constant="add")
+    if np.linalg.matrix_rank(outcome_x.to_numpy(dtype=float)) != outcome_x.shape[1]:
+        raise ValueError("OLS outcome design is rank-deficient; remove collinear covariates")
+    if np.linalg.matrix_rank(treatment_x.to_numpy(dtype=float)) != treatment_x.shape[1]:
+        raise ValueError("OLS treatment design is rank-deficient; remove collinear covariates")
+    fit = sm.OLS(data[outcome], outcome_x).fit()
+    df_resid = int(fit.df_resid)
+    if df_resid < 2:
+        raise ValueError("At least two residual degrees of freedom are required")
+    estimate = float(fit.params[treatment])
+    se = float(fit.bse[treatment])
+    if not np.isfinite(se) or se <= 0:
+        raise ValueError("The treatment coefficient must have a positive finite standard error")
+    t_stat = estimate / se
+    partial_r2_treatment_outcome = float(t_stat**2 / (t_stat**2 + df_resid))
+
+    def model_sse(target: pd.Series, predictors: list[str]) -> float:
+        x = sm.add_constant(data[predictors], has_constant="add")
+        return float(sm.OLS(target, x).fit().ssr)
+
+    treatment_benchmarks: dict[str, float] = {}
+    outcome_benchmarks: dict[str, float] = {}
+    full_treatment_sse = model_sse(t, covariates)
+    full_outcome_sse = float(fit.ssr)
+    for covariate in covariates:
+        remaining = [column for column in covariates if column != covariate]
+        reduced_treatment_sse = model_sse(t, remaining)
+        reduced_outcome_sse = model_sse(data[outcome], [treatment, *remaining])
+        treatment_benchmarks[covariate] = max(
+            0.0, min(1.0, (reduced_treatment_sse - full_treatment_sse) / reduced_treatment_sse)
+        )
+        outcome_benchmarks[covariate] = max(
+            0.0, min(1.0, (reduced_outcome_sse - full_outcome_sse) / reduced_outcome_sse)
+        )
+
+    def robustness_value(q: float, significance_alpha: float) -> float:
+        f_q = q * abs(t_stat) / np.sqrt(df_resid)
+        if significance_alpha == 1.0:
+            f_critical = 0.0
+        else:
+            # The sensitivity-adjusted model adds an omitted term, so its t critical value uses
+            # one fewer residual degree of freedom (Cinelli-Hazlett, 2020, equation 5).
+            f_critical = abs(stats.t.ppf(significance_alpha / 2, df_resid - 1)) / np.sqrt(
+                df_resid - 1
+            )
+        f_adjusted = f_q - f_critical
+        if f_adjusted <= 0:
+            return 0.0
+        if f_critical > 0 and f_q > 1 / f_critical:
+            return float((f_q**2 - f_critical**2) / (1 + f_q**2))
+        return float(0.5 * (np.sqrt(f_adjusted**4 + 4 * f_adjusted**2) - f_adjusted**2))
+
+    result: dict[str, Any] = {
+        "method": "Cinelli-Hazlett partial-R2 omitted-variable sensitivity for classical OLS",
+        "n": len(data),
+        "covariates": list(covariates),
+        "estimate": estimate,
+        "classical_se": se,
+        "classical_ci_low": float(estimate - stats.t.ppf(1 - alpha / 2, df_resid) * se),
+        "classical_ci_high": float(estimate + stats.t.ppf(1 - alpha / 2, df_resid) * se),
+        "df_resid": df_resid,
+        "t_statistic": float(t_stat),
+        "partial_r2_treatment_outcome": partial_r2_treatment_outcome,
+        "robustness_value_to_zero": robustness_value(1.0, 1.0),
+        "robustness_value_to_lose_significance": robustness_value(1.0, alpha),
+        "alpha": alpha,
+        "benchmark_partial_r2_treatment": treatment_benchmarks,
+        "benchmark_partial_r2_outcome": outcome_benchmarks,
+        "interpretation_limits": [
+            "These values describe omitted-variable strength under a linear OLS model; they do not establish that the estimate is causal.",
+            "Benchmark partial R2 values measure conditional association, not whether a measured variable is a confounder.",
+            "Classical OLS standard errors are used. Do not interpret these intervals as HC1 or clustered sensitivity results.",
+        ],
+    }
+    if supplied[0]:
+        bias = se * np.sqrt(
+            df_resid * r2_treatment * r2_outcome / (1 - r2_treatment)
+        )
+        adjusted_estimate = estimate - np.sign(estimate) * bias
+        adjusted_se = se * np.sqrt(
+            (1 - r2_outcome) / (1 - r2_treatment) * df_resid / (df_resid - 1)
+        )
+        critical = stats.t.ppf(1 - alpha / 2, df_resid - 1)
+        result["hypothetical_confounded_result"] = {
+            "r2_treatment": r2_treatment,
+            "r2_outcome": r2_outcome,
+            "worst_direction_bias": float(bias),
+            "adjusted_estimate": float(adjusted_estimate),
+            "adjusted_se": float(adjusted_se),
+            "adjusted_ci_low": float(adjusted_estimate - critical * adjusted_se),
+            "adjusted_ci_high": float(adjusted_estimate + critical * adjusted_se),
+        }
+    return result
+
+
 def propensity_scores(df: pd.DataFrame, treatment: str, covariates: list[str]) -> np.ndarray:
     _validate_covariates(covariates, {treatment})
     t = _binary(df, treatment)

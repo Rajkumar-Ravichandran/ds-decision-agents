@@ -148,7 +148,7 @@ def test_socratic_design_check_explains_after_two_misses_and_rechecks():
 
     result = socratic_design_check(scenario, ask=ask, say=timeline.append)
     assert result == (False, True)
-    assert sum("Focus on" in line or "Check whether" in line for line in timeline) == 2
+    assert sum("Focus on" in line or "Compare the evidence" in line for line in timeline) == 2
     recheck_index = next(
         i for i, line in enumerate(timeline) if "Re-check from this evidence" in line
     )
@@ -156,6 +156,10 @@ def test_socratic_design_check_explains_after_two_misses_and_rechecks():
         i for i, line in enumerate(timeline) if "known label is not identifiable" in line
     )
     assert recheck_index < reveal_index
+    before_recheck = "\n".join(timeline[:recheck_index]).lower()
+    assert "known label" not in before_recheck
+    assert "simulated valid strategies" not in before_recheck
+    assert "valid instrument" not in before_recheck
     assert any("re-check matches" in line.lower() for line in timeline)
 
 

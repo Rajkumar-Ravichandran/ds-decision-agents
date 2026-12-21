@@ -167,8 +167,21 @@ def test_socratic_design_check_can_stop_without_a_grade():
 def test_socratic_design_check_marks_failed_recheck_as_not_understood():
     scenario = make_scenario("unobserved_confounding", 0, seed=200_000)
     answers = iter(("yes", "yes", "yes"))
-    result = socratic_design_check(scenario, ask=lambda _: next(answers), say=lambda _: None)
+    timeline: list[str] = []
+
+    def ask(prompt: str) -> str:
+        timeline.append(f"ASK: {prompt}")
+        return next(answers)
+
+    result = socratic_design_check(scenario, ask=ask, say=timeline.append)
     assert result == (False, False)
+    recheck_index = next(
+        i for i, line in enumerate(timeline) if "Re-check from this evidence" in line
+    )
+    reveal_index = next(
+        i for i, line in enumerate(timeline) if "known label is not identifiable" in line
+    )
+    assert recheck_index < reveal_index
 
 
 def test_socratic_practice_reports_learning_separately_from_case_score():

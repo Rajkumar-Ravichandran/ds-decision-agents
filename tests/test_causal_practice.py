@@ -140,12 +140,23 @@ def test_socratic_design_check_uses_known_truth_and_records_first_try():
 def test_socratic_design_check_explains_after_two_misses_and_rechecks():
     scenario = make_scenario("unobserved_confounding", 0, seed=200_000)
     answers = iter(("yes", "yes", "no"))
-    output: list[str] = []
-    result = socratic_design_check(scenario, ask=lambda _: next(answers), say=output.append)
+    timeline: list[str] = []
+
+    def ask(prompt: str) -> str:
+        timeline.append(f"ASK: {prompt}")
+        return next(answers)
+
+    result = socratic_design_check(scenario, ask=ask, say=timeline.append)
     assert result == (False, True)
-    assert sum("Focus on" in line or "Check whether" in line for line in output) == 2
-    assert any("not identifiable" in line for line in output)
-    assert any("re-check matches" in line.lower() for line in output)
+    assert sum("Focus on" in line or "Check whether" in line for line in timeline) == 2
+    recheck_index = next(
+        i for i, line in enumerate(timeline) if "Re-check from this evidence" in line
+    )
+    reveal_index = next(
+        i for i, line in enumerate(timeline) if "known label is not identifiable" in line
+    )
+    assert recheck_index < reveal_index
+    assert any("re-check matches" in line.lower() for line in timeline)
 
 
 def test_socratic_design_check_can_stop_without_a_grade():

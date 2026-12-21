@@ -26,11 +26,22 @@
           0.9016292856411208,
           0.9843366960084523
         ],
+        "covered": 96,
         "failures": 0,
         "mean_share_clipped_propensity": 0.0,
         "replicates": 100,
         "rmse": 0.048239430191829975,
-        "successful": 100
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.96,
+        "usable_coverage_wilson_95": [
+          0.9016292856411208,
+          0.9843366960084523
+        ]
       },
       "ipw": {
         "bias": 0.06463514293217508,
@@ -39,11 +50,22 @@
           0.9016292856411208,
           0.9843366960084523
         ],
+        "covered": 96,
         "failures": 0,
         "mean_share_clipped_propensity": null,
         "replicates": 100,
         "rmse": 0.08263243688230916,
-        "successful": 100
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.96,
+        "usable_coverage_wilson_95": [
+          0.9016292856411208,
+          0.9843366960084523
+        ]
       },
       "regression_adjustment": {
         "bias": -0.0021336030976809007,
@@ -52,11 +74,22 @@
           0.8882495307680808,
           0.9784563208456319
         ],
+        "covered": 95,
         "failures": 0,
         "mean_share_clipped_propensity": null,
         "replicates": 100,
         "rmse": 0.04906539307553507,
-        "successful": 100
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.95,
+        "usable_coverage_wilson_95": [
+          0.8882495307680808,
+          0.9784563208456319
+        ]
       }
     },
     "correct_propensity_misspecified_outcome": {
@@ -67,11 +100,22 @@
           0.8882495307680808,
           0.9784563208456319
         ],
+        "covered": 95,
         "failures": 0,
         "mean_share_clipped_propensity": 0.0,
         "replicates": 100,
         "rmse": 0.34259927944001956,
-        "successful": 100
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.95,
+        "usable_coverage_wilson_95": [
+          0.8882495307680808,
+          0.9784563208456319
+        ]
       },
       "ipw": {
         "bias": 0.021272416058385563,
@@ -80,11 +124,22 @@
           0.9016292856411208,
           0.9843366960084523
         ],
+        "covered": 96,
         "failures": 0,
         "mean_share_clipped_propensity": null,
         "replicates": 100,
         "rmse": 0.27129056253197864,
-        "successful": 100
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.96,
+        "usable_coverage_wilson_95": [
+          0.9016292856411208,
+          0.9843366960084523
+        ]
       },
       "regression_adjustment": {
         "bias": 0.11217500658226225,
@@ -93,11 +148,22 @@
           0.8136870349691969,
           0.9374580364293543
         ],
+        "covered": 89,
         "failures": 0,
         "mean_share_clipped_propensity": null,
         "replicates": 100,
         "rmse": 0.2046343458907635,
-        "successful": 100
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.89,
+        "usable_coverage_wilson_95": [
+          0.8136870349691969,
+          0.9374580364293543
+        ]
       }
     }
   }

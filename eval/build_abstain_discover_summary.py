@@ -23,6 +23,7 @@ def _load_rows(path: Path) -> dict[str, Any]:
     if not isinstance(case_results, list) or not case_results:
         raise ValueError("case_results must be a non-empty array")
     normalized: list[dict[str, Any]] = []
+    seen_case_ids: set[str] = set()
     for index, row in enumerate(case_results, start=1):
         where = f"case_results[{index}]"
         if not isinstance(row, dict):
@@ -32,6 +33,9 @@ def _load_rows(path: Path) -> dict[str, Any]:
         abstained = row.get("abstained")
         if not isinstance(case_id, str) or not case_id.strip():
             raise ValueError(f"{where} case_id must be a non-empty string")
+        if case_id in seen_case_ids:
+            raise ValueError(f"duplicate case_id {case_id!r}")
+        seen_case_ids.add(case_id)
         if type(should_abstain) is not bool or type(abstained) is not bool:
             raise ValueError(f"{where} should_abstain and abstained must be booleans")
         success = not (should_abstain and not abstained)
@@ -83,18 +87,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rows", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    run_id = args.run_id.strip()
+    if not run_id:
+        print(json.dumps({"status": "error", "error": "run_id must be a non-empty string"}), file=sys.stderr)
+        return 1
+    try:
+        if args.rows.resolve() == args.out.resolve():
+            raise ValueError("output path must not overwrite the input rows file")
+    except OSError as exc:
+        print(json.dumps({"status": "error", "error": str(exc)}, sort_keys=True), file=sys.stderr)
+        return 1
     try:
         loaded = _load_rows(args.rows)
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
         print(json.dumps({"status": "error", "error": str(exc)}, sort_keys=True), file=sys.stderr)
         return 1
     payload = build_portable_summary(
-        run_id=args.run_id,
+        run_id=run_id,
         agent_label=loaded["agent_label"],
         case_results=loaded["case_results"],
     )
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    try:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print(json.dumps({"status": "error", "error": str(exc)}, sort_keys=True), file=sys.stderr)
+        return 1
     print(json.dumps({
         "status": "ok",
         "out": str(args.out),

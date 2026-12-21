@@ -117,6 +117,11 @@ timing only in the data dictionary, and add tools (`instrument_diagnostics`, `st
 schemas are unchanged, and a test pins a hash of them. Baselines on the hard tier: `adjust_all` 5.0% (2/40),
 `design_rules` 10.0% (4/40); running the intended approach through the tools scores 40/40.
 
+The hard tier also includes a local partial-R² sensitivity tool for linear OLS estimates. It reports
+the equal-strength omitted-confounder thresholds that would reduce an estimate to zero or remove
+statistical significance, with observed-covariate benchmarks. It uses classical OLS standard errors
+and does not establish causal identification. See the [method, use, and limits](docs/causal-ovb-sensitivity.md).
+
 ### Cluster-randomized experiments
 
 `dsal.abtest.stats_tools.cluster_randomized_ttest` analyzes row-level outcomes when assignment

@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
+from scipy import stats
 from statsmodels.sandbox.regression.gmm import IV2SLS
 
 from dsal.causal import estimators as E
@@ -44,6 +45,80 @@ def test_regression_adjustment_matches_statsmodels_hc1(cross):
     assert e.estimate == pytest.approx(ref.params["t"])
     assert e.se == pytest.approx(ref.bse["t"])
     assert abs(e.estimate - 2.0) < 3 * e.se
+
+
+def test_ols_ovb_sensitivity_recovers_full_model_when_given_true_partial_r2s():
+    rng = np.random.default_rng(502)
+    n = 6000
+    x = rng.normal(size=n)
+    z = rng.normal(size=n)
+    treatment = rng.binomial(1, 1 / (1 + np.exp(-(-0.2 + 0.7 * x + 0.9 * z))))
+    outcome = 2.0 * treatment + 1.5 * x + 4.0 * z + rng.normal(size=n)
+    df = pd.DataFrame({"t": treatment, "x": x, "z": z, "y": outcome})
+
+    sensitivity = E.ols_ovb_sensitivity(df, "t", "y", ["x"])
+    restricted = smf.ols("y ~ t + x", data=df).fit()
+    full = smf.ols("y ~ t + x + z", data=df).fit()
+    treatment_reduced = smf.ols("t ~ x", data=df).fit()
+    treatment_full = smf.ols("t ~ x + z", data=df).fit()
+    outcome_reduced = smf.ols("y ~ t + x", data=df).fit()
+    outcome_full = smf.ols("y ~ t + x + z", data=df).fit()
+    r2_treatment = (treatment_reduced.ssr - treatment_full.ssr) / treatment_reduced.ssr
+    r2_outcome = (outcome_reduced.ssr - outcome_full.ssr) / outcome_reduced.ssr
+
+    adjusted = E.ols_ovb_sensitivity(
+        df, "t", "y", ["x"], r2_treatment=r2_treatment, r2_outcome=r2_outcome
+    )["hypothetical_confounded_result"]
+
+    assert adjusted["adjusted_estimate"] == pytest.approx(full.params["t"], abs=1e-9)
+    assert adjusted["adjusted_se"] == pytest.approx(full.bse["t"], abs=1e-9)
+    assert adjusted["adjusted_ci_low"] == pytest.approx(full.conf_int().loc["t", 0], abs=1e-9)
+    assert adjusted["adjusted_ci_high"] == pytest.approx(full.conf_int().loc["t", 1], abs=1e-9)
+    residual_df = int(restricted.df_resid)
+    critical_t = abs(stats.t.ppf(0.025, residual_df - 1))
+    adjustment_se_factor = np.sqrt(residual_df / (residual_df - 1))
+    assert sensitivity["robustness_value_to_zero"] == pytest.approx(
+        0.5
+        * (
+            np.sqrt(
+                (abs(restricted.tvalues["t"]) / np.sqrt(residual_df)) ** 4
+                + 4 * (abs(restricted.tvalues["t"]) / np.sqrt(residual_df)) ** 2
+            )
+            - (abs(restricted.tvalues["t"]) / np.sqrt(residual_df)) ** 2
+        )
+    )
+    low, high = 0.0, 1.0 - 1e-12
+    for _ in range(60):
+        middle = (low + high) / 2
+        bias = restricted.bse["t"] * np.sqrt(
+            residual_df * middle**2 / (1 - middle)
+        )
+        adjusted_estimate = restricted.params["t"] - bias
+        adjusted_se = restricted.bse["t"] * adjustment_se_factor
+        if adjusted_estimate <= critical_t * adjusted_se:
+            high = middle
+        else:
+            low = middle
+    assert sensitivity["robustness_value_to_lose_significance"] == pytest.approx(high)
+    assert set(sensitivity["benchmark_partial_r2_treatment"]) == {"x"}
+    assert set(sensitivity["benchmark_partial_r2_outcome"]) == {"x"}
+
+
+def test_ols_ovb_sensitivity_requires_valid_inputs(cross):
+    with pytest.raises(ValueError, match="supplied together"):
+        E.ols_ovb_sensitivity(cross, "t", "y", ["x"], r2_treatment=0.1)
+    for value in (-0.1, 1.0, np.nan, np.inf, "bad"):
+        with pytest.raises(ValueError, match="r2_treatment"):
+            E.ols_ovb_sensitivity(
+                cross, "t", "y", ["x"], r2_treatment=value, r2_outcome=0.1
+            )
+    with pytest.raises(ValueError, match="alpha"):
+        E.ols_ovb_sensitivity(cross, "t", "y", ["x"], alpha=1.0)
+    with pytest.raises(ValueError, match="At least two residual degrees"):
+        E.ols_ovb_sensitivity(pd.DataFrame({"t": [0, 0, 1], "y": [1, 2, 3]}), "t", "y", [])
+    collinear = cross.assign(x_copy=2 * cross["x"])
+    with pytest.raises(ValueError, match="rank-deficient"):
+        E.ols_ovb_sensitivity(collinear, "t", "y", ["x", "x_copy"])
 
 
 def test_ipw_recovers_effect_and_improves_balance(cross):

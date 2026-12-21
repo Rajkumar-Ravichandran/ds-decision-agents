@@ -111,6 +111,12 @@ unconfoundedness and adequate overlap, it is consistent if the propensity model 
 outcome models are correct. Clipping can invalidate the correct-propensity condition if it \
 truncates true values. It does not make those assumptions true; inspect its overlap and clipping \
 diagnostics.
+- ovb_sensitivity: for cross-sectional linear OLS only, report how strong omitted confounding \
+  must be to reduce the estimate to zero or remove statistical significance. This uses classical \
+  OLS standard errors, not the robust interval from regression_adjustment. It does not test \
+  whether confounding exists or make an estimate causal. If the study description says that an \
+  unrecorded common cause affects treatment and outcome, abstain even if the sensitivity values \
+  look large.
 - In conclude, set estimand to ATE, ATT, ATE_subgroup or ATT_subgroup; omit it when abstaining."""
 )
 
@@ -386,6 +392,23 @@ class CausalTools:
         estimate = est.cross_fitted_aipw(df, self.t, self.y, covs)
         return self._estimate("aipw", estimate, covs, sample, dropped)
 
+    def ovb_sensitivity(
+        self,
+        covariates: Any = None,
+        r2_treatment: Any = None,
+        r2_outcome: Any = None,
+    ) -> str:
+        covs = self._covariates(covariates)
+        out = est.ols_ovb_sensitivity(
+            self.sc.data,
+            self.t,
+            self.y,
+            covs,
+            r2_treatment=r2_treatment,
+            r2_outcome=r2_outcome,
+        )
+        return self._record("ovb_sensitivity", out, covariates=covs)
+
     def balance_check(
         self, covariates: Any = None, subgroup_column: Any = None, subgroup_value: Any = None
     ) -> str:
@@ -581,6 +604,29 @@ class CausalTools:
                 "diagnostics, and an influence-function standard error.",
                 covs,
                 self.aipw,
+            ),
+            Tool(
+                "ovb_sensitivity",
+                "For cross-sectional linear OLS only: report Cinelli-Hazlett partial-R2 robustness "
+                "values and conditional partial-R2 benchmarks. Optional r2_treatment and "
+                "r2_outcome must be supplied together to calculate a hypothetical worst-direction "
+                "adjusted estimate and interval. This does not prove that confounding is absent "
+                "or establish causal identification.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "covariates": _COVARIATES,
+                        "r2_treatment": {
+                            "type": "number",
+                            "description": "Hypothesized partial R2 of omitted confounding with treatment, given observed covariates.",
+                        },
+                        "r2_outcome": {
+                            "type": "number",
+                            "description": "Hypothesized partial R2 of omitted confounding with outcome, given treatment and observed covariates.",
+                        },
+                    },
+                },
+                self.ovb_sensitivity,
             ),
         ]
 

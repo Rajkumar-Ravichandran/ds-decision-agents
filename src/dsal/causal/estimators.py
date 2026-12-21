@@ -872,6 +872,18 @@ def _tsls_beta(y: np.ndarray, X: np.ndarray, Z: np.ndarray) -> np.ndarray:
     return np.linalg.solve(Xhat.T @ Xhat, Xhat.T @ y)
 
 
+def _validate_instruments(instruments: list[str], forbidden: set[str]) -> None:
+    if not isinstance(instruments, list) or any(
+        not isinstance(column, str) or not column.strip() for column in instruments
+    ):
+        raise ValueError("Instrument names must be a list of non-empty strings")
+    if len(instruments) != len(set(instruments)):
+        raise ValueError("Instrument names must not contain duplicates")
+    overlap = sorted(set(instruments) & forbidden)
+    if overlap:
+        raise ValueError(f"Instruments must differ from treatment, outcome, and covariates: {overlap}")
+
+
 def overid_test(
     df: pd.DataFrame, treatment: str, outcome: str, instruments: list[str], covariates: list[str]
 ) -> dict[str, Any]:
@@ -881,6 +893,7 @@ def overid_test(
     covariates, chi-squared with (number of instruments - 1) degrees of freedom. A small p-value
     says the instruments disagree, i.e. at least one violates exclusion; it cannot say which.
     """
+    _validate_instruments(instruments, {treatment, outcome, *covariates})
     if len(instruments) < 2:
         raise ValueError("The over-identification test needs at least two instruments")
     W = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(df), 0))

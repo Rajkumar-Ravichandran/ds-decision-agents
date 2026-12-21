@@ -8,10 +8,10 @@ from dsal.deepeval_export import build_golden, gate_passes
 from dsal.giskard_export import (
     build_suite,
     build_test_case,
+    case_passes,
     from_deepeval_golden,
     golden_and_suite_match,
     suite_pass_rate,
-    case_passes,
 )
 
 

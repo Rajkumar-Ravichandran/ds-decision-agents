@@ -52,9 +52,13 @@ def evaluate_hybrid(
 ) -> dict[str, Any]:
     configs = (("llm", _run_config(llm_run)), ("rules", _run_config(rules_run)))
     n_values = [(label, int(cfg["n_scenarios"])) for label, cfg in configs if "n_scenarios" in cfg]
-    seed_values = [(label, int(cfg["scenario_seed"])) for label, cfg in configs if "scenario_seed" in cfg]
+    seed_values = [
+        (label, int(cfg["scenario_seed"])) for label, cfg in configs if "scenario_seed" in cfg
+    ]
     n_eff = n if n is not None else (n_values[0][1] if n_values else 40)
-    seed_eff = scenario_seed if scenario_seed is not None else (seed_values[0][1] if seed_values else 0)
+    seed_eff = (
+        scenario_seed if scenario_seed is not None else (seed_values[0][1] if seed_values else 0)
+    )
     for label, value in n_values:
         if value != n_eff:
             raise ValueError(
@@ -95,7 +99,9 @@ def evaluate_hybrid(
         found = sum(scored[key]["n_truth"] - scored[key]["fn"] for key in paired_keys)
         truths = sum(scored[key]["n_truth"] for key in paired_keys)
         return {
-            "exact_match": round(sum(scored[key]["exact_match"] for key in paired_keys) / len(paired_keys), 4),
+            "exact_match": round(
+                sum(scored[key]["exact_match"] for key in paired_keys) / len(paired_keys), 4
+            ),
             "precision": round(tp / claims, 4) if claims else None,
             "recall": round(found / truths, 4) if truths else None,
         }
@@ -104,10 +110,7 @@ def evaluate_hybrid(
     return {
         name: {
             "overall": block(scored, keys),
-            **{
-                fam: block(scored, [key for key in keys if family[key[0]] == fam])
-                for fam in fams
-            },
+            **{fam: block(scored, [key for key in keys if family[key[0]] == fam]) for fam in fams},
         }
         for name, scored in scores.items()
     }

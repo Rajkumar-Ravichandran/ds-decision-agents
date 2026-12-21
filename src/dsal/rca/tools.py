@@ -98,9 +98,7 @@ def shift_share(
     R1 - R0 = sum(w0 * dr) + sum(dw * r0) + sum(dw * dr) = rate + mix + interaction, exactly.
     """
     try:
-        num0, den0, num1, den1 = (
-            np.asarray(a, dtype=float) for a in (num0, den0, num1, den1)
-        )
+        num0, den0, num1, den1 = (np.asarray(a, dtype=float) for a in (num0, den0, num1, den1))
     except (TypeError, ValueError) as exc:
         raise ValueError("shift-share inputs must be numeric arrays") from exc
     arrays = (num0, den0, num1, den1)

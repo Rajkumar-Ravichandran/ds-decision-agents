@@ -90,9 +90,7 @@ def test_ols_ovb_sensitivity_recovers_full_model_when_given_true_partial_r2s():
     low, high = 0.0, 1.0 - 1e-12
     for _ in range(60):
         middle = (low + high) / 2
-        bias = restricted.bse["t"] * np.sqrt(
-            residual_df * middle**2 / (1 - middle)
-        )
+        bias = restricted.bse["t"] * np.sqrt(residual_df * middle**2 / (1 - middle))
         adjusted_estimate = restricted.params["t"] - bias
         adjusted_se = restricted.bse["t"] * adjustment_se_factor
         if adjusted_estimate <= critical_t * adjusted_se:
@@ -109,9 +107,7 @@ def test_ols_ovb_sensitivity_requires_valid_inputs(cross):
         E.ols_ovb_sensitivity(cross, "t", "y", ["x"], r2_treatment=0.1)
     for value in (-0.1, 1.0, np.nan, np.inf, "bad"):
         with pytest.raises(ValueError, match="r2_treatment"):
-            E.ols_ovb_sensitivity(
-                cross, "t", "y", ["x"], r2_treatment=value, r2_outcome=0.1
-            )
+            E.ols_ovb_sensitivity(cross, "t", "y", ["x"], r2_treatment=value, r2_outcome=0.1)
     with pytest.raises(ValueError, match="alpha"):
         E.ols_ovb_sensitivity(cross, "t", "y", ["x"], alpha=1.0)
     with pytest.raises(ValueError, match="At least two residual degrees"):

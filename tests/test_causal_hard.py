@@ -532,13 +532,13 @@ def test_ovb_sensitivity_is_available_only_in_hard_tier_and_records_limits(hard)
     assert 0 <= payload["robustness_value_to_zero"] <= 1
     assert 0 <= payload["robustness_value_to_lose_significance"] <= 1
     assert payload["benchmark_partial_r2_treatment"]
-    assert any("do not establish that the estimate is causal" in note
-               for note in payload["interpretation_limits"])
+    assert any(
+        "do not establish that the estimate is causal" in note
+        for note in payload["interpretation_limits"]
+    )
     assert tools.results[-1]["tool"] == "ovb_sensitivity"
     hypothetical = json.loads(
-        tools.ovb_sensitivity(
-            sc.truth.required_adjustment, r2_treatment=0.1, r2_outcome=0.2
-        )
+        tools.ovb_sensitivity(sc.truth.required_adjustment, r2_treatment=0.1, r2_outcome=0.2)
     )
     assert hypothetical["hypothetical_confounded_result"]["r2_treatment"] == 0.1
     assert hypothetical["hypothetical_confounded_result"]["r2_outcome"] == 0.2

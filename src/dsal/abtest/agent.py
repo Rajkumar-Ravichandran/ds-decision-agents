@@ -37,7 +37,9 @@ Decisions:
 Interim dashboard numbers are not the preregistered analysis. Differences in traffic mix between
 arms can distort aggregate comparisons; check segments."""
 
-SYSTEM = SYSTEM_CORE + """
+SYSTEM = (
+    SYSTEM_CORE
+    + """
 
 Workflow:
 1. Check the assignment (check_srm) and the power analysis (power_analysis). These are allowed
@@ -47,12 +49,16 @@ Workflow:
    cannot be changed afterwards.
 3. Read outcomes: analyze_primary, check_guardrails, segment_effects, effect_over_time.
 4. Call decide."""
+)
 
-SYSTEM_UNPRESCRIBED = SYSTEM_CORE + """
+SYSTEM_UNPRESCRIBED = (
+    SYSTEM_CORE
+    + """
 
 Choose the analysis tool order that best fits the experiment. The tools enforce preregistration:
 freeze an analysis plan before accessing outcome data. Use relevant tools and cite their step
 numbers in your decision. Do not compute statistics yourself."""
+)
 
 PROMPT_STYLES = {"guided": SYSTEM, "unprescribed": SYSTEM_UNPRESCRIBED}
 

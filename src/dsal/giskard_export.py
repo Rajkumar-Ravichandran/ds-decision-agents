@@ -81,11 +81,13 @@ def from_deepeval_golden(golden: dict[str, Any]) -> dict[str, Any]:
     for name, payload in metrics.items():
         if not isinstance(payload, dict):
             continue
-        checks.append({
-            "name": name,
-            "status": _status(bool(payload.get("passed"))),
-            "detail": str(payload.get("method", "")),
-        })
+        checks.append(
+            {
+                "name": name,
+                "status": _status(bool(payload.get("passed"))),
+                "detail": str(payload.get("method", "")),
+            }
+        )
     return {
         "schema_version": SCHEMA_VERSION,
         "id": golden.get("case_id", "case"),

@@ -377,9 +377,7 @@ def ols_ovb_sensitivity(
         ],
     }
     if supplied[0]:
-        bias = se * np.sqrt(
-            df_resid * r2_treatment * r2_outcome / (1 - r2_treatment)
-        )
+        bias = se * np.sqrt(df_resid * r2_treatment * r2_outcome / (1 - r2_treatment))
         adjusted_estimate = estimate - np.sign(estimate) * bias
         adjusted_se = se * np.sqrt(
             (1 - r2_outcome) / (1 - r2_treatment) * df_resid / (df_resid - 1)
@@ -736,9 +734,7 @@ def cross_fitted_policy_value(
             raw_e[test] = t[train].mean()
         for arm, predictions in ((0, mu0), (1, mu1)):
             arm_train = train & (t == arm)
-            coefficients, _, rank, _ = np.linalg.lstsq(
-                design[arm_train], y[arm_train], rcond=None
-            )
+            coefficients, _, rank, _ = np.linalg.lstsq(design[arm_train], y[arm_train], rcond=None)
             if rank < design.shape[1]:
                 raise ValueError("Cross-fitted outcome model design is rank deficient")
             predictions[test] = design[test] @ coefficients
@@ -771,7 +767,9 @@ def cross_fitted_policy_value(
             lo, hi = _interval(estimate, se)
         else:
             n_clusters = int(cluster_ids.max()) + 1
-            centered_sums = np.bincount(cluster_ids, weights=values - estimate, minlength=n_clusters)
+            centered_sums = np.bincount(
+                cluster_ids, weights=values - estimate, minlength=n_clusters
+            )
             se = float(
                 np.sqrt(n_clusters / (n_clusters - 1) * np.square(centered_sums).sum())
                 / len(values)
@@ -1099,7 +1097,9 @@ def _validate_instruments(instruments: list[str], forbidden: set[str]) -> None:
         raise ValueError("Instrument names must not contain duplicates")
     overlap = sorted(set(instruments) & forbidden)
     if overlap:
-        raise ValueError(f"Instruments must differ from treatment, outcome, and covariates: {overlap}")
+        raise ValueError(
+            f"Instruments must differ from treatment, outcome, and covariates: {overlap}"
+        )
 
 
 def overid_test(

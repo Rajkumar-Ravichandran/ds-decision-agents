@@ -123,9 +123,7 @@ def run_abtest_eval(
     )
     artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
     log = EventLog(artifact_paths["events.jsonl"])
-    done = {
-        (r["scenario_id"], r["seed"]) for r in _remove_crashed_results_for_resume(run_dir)
-    }
+    done = {(r["scenario_id"], r["seed"]) for r in _remove_crashed_results_for_resume(run_dir)}
     write_lock = threading.Lock()
 
     def task(spec: ScenarioSpec) -> list[dict[str, Any]]:

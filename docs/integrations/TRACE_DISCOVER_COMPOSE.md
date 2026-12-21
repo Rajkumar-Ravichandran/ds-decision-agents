@@ -9,7 +9,8 @@ When an agent influences **ship / hold / abstain**, decision simulators here sup
 3. **Tool–user policy sims** — Portable τ-bench summaries → `tau2-discover-import` ([TraceBench `TAU2_BENCH.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/TAU2_BENCH.md)).
 4. **Harness / sandbox tasks** — Harbor run summaries → `harbor-run-discover-import`; paired A/B via `harness-import-harbor-paired` ([`HARBOR_RUN_DISCOVER.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/HARBOR_RUN_DISCOVER.md)).
 5. **Pass^3 robustness** — Portable claw-eval summaries → `claw-eval-discover-import` ([`CLAW_EVAL.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/CLAW_EVAL.md)); pairs with `harness-benchmark` `pass_cubed`.
-6. **Discover drafts** — RELAI-shaped audits feed human discover → freeze → pin ([`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md)).
+6. **FrontierHarness configs** — Portable task summaries → `frontier-harness-discover-import` ([`FRONTIER_HARNESS.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/FRONTIER_HARNESS.md)).
+7. **Discover drafts** — RELAI-shaped audits feed human discover → freeze → pin ([`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md)).
 
 Full import list: TraceBench [`PORTFOLIO_EVALS.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_EVALS.md).
 

@@ -5,7 +5,12 @@ import json
 import pytest
 from typer.testing import CliRunner
 
-from dsal.causal.practice import PRACTICE_TOOL_LIMITS, play_scenario, practice_causal
+from dsal.causal.practice import (
+    PRACTICE_TOOL_LIMITS,
+    play_scenario,
+    practice_causal,
+    socratic_design_check,
+)
 from dsal.causal.simulator import make_scenario
 from dsal.decide_cli import app
 
@@ -120,3 +125,62 @@ def test_cli_practice_causal_runs_without_a_model_call():
     assert "Causal case 1/1" in result.output
     assert "Action JSON" in result.output
     assert "Practice session stopped." in result.output
+
+
+def test_socratic_design_check_uses_known_truth_and_records_first_try():
+    scenario = make_scenario("randomized", 0, seed=200_000)
+    output: list[str] = []
+    result = socratic_design_check(
+        scenario, ask=lambda _: "yes, assignment was random", say=output.append
+    )
+    assert result == (True, True)
+    assert any("matches the simulator's design label" in line for line in output)
+
+
+def test_socratic_design_check_explains_after_two_misses_and_rechecks():
+    scenario = make_scenario("unobserved_confounding", 0, seed=200_000)
+    answers = iter(("yes", "yes", "no"))
+    output: list[str] = []
+    result = socratic_design_check(scenario, ask=lambda _: next(answers), say=output.append)
+    assert result == (False, True)
+    assert sum("Focus on" in line or "Check whether" in line for line in output) == 2
+    assert any("not identifiable" in line for line in output)
+    assert any("re-check matches" in line.lower() for line in output)
+
+
+def test_socratic_design_check_can_stop_without_a_grade():
+    scenario = make_scenario("randomized", 0, seed=200_000)
+    assert socratic_design_check(scenario, ask=lambda _: "quit", say=lambda _: None) is None
+
+
+def test_socratic_design_check_marks_failed_recheck_as_not_understood():
+    scenario = make_scenario("unobserved_confounding", 0, seed=200_000)
+    answers = iter(("yes", "yes", "yes"))
+    result = socratic_design_check(scenario, ask=lambda _: next(answers), say=lambda _: None)
+    assert result == (False, False)
+
+
+def test_socratic_practice_reports_learning_separately_from_case_score():
+    answers = iter(("yes", "quit"))
+    result = practice_causal(
+        rounds=1,
+        scenario_seed=200_000,
+        socratic=True,
+        ask=lambda _: next(answers),
+        say=lambda _: None,
+    )
+    assert result["learning_checks"] == 1
+    assert result["learning_first_try_correct"] == 1
+    assert result["learning_understood_after_help"] == 1
+    assert result["completed"] == 0
+
+
+def test_cli_practice_causal_accepts_socratic_option():
+    result = CliRunner().invoke(
+        app,
+        ["practice-causal", "--rounds", "1", "--socratic"],
+        input="quit\n",
+    )
+    assert result.exit_code == 0
+    assert "Socratic check" in result.output
+    assert "Socratic checks: 0/0" in result.output

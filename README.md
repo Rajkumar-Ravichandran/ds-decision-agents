@@ -35,13 +35,20 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 | `decide abtest --name RUN [--model rules]` | Experimentation agent over 45 scenarios (5 per trap family); `rules` runs the decision-tree reference |
 | `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
 | `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
-| `decide practice-causal [--tier standard|hard] [--rounds 5]` | Interactive causal cases; call local tools, submit a conclusion, and receive deterministic scoring without a model or API key |
+| `decide practice-causal [--tier standard|hard] [--rounds 5] [--socratic]` | Interactive causal cases with deterministic scoring; `--socratic` adds one design-identification check before each tool exercise |
 | `decide memory-calibration --input FILE [--out FILE]` | Score before/after belief confidence with Brier, log loss, ECE, expected update direction, and case-cluster bootstrap intervals |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
 | `decide report [RUN...]` | Markdown tables of runs ([docs/results/day2.md](docs/results/day2.md)) |
 
 Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
 `summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.
+
+`decide practice-causal --socratic` asks whether the scenario can identify a causal effect. It gives
+a hint after the first miss, explains the simulator's known design label after the second miss, then
+asks one re-check question before the user inspects tools.
+The session reports first-try learning checks separately from causal-practice scores. The check uses
+synthetic scenarios and does not claim broad causal mastery. The mode is local, deterministic, and
+does not call a model.
 The run config includes a SHA-256 source fingerprint for the working-tree Python package,
 dependency lockfile, and adjacent editable `ds-agent-core` source when available. This lets you
 check whether two runs used the same local code. It does not identify remote model weights or

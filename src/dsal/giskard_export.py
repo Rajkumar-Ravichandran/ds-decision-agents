@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from dsal.deepeval_export import gate_passes, preregistration_tool_gate
 from dsal.abtest.agent import score_decision
 from dsal.abtest.simulator import Truth
+from dsal.deepeval_export import gate_passes, preregistration_tool_gate
 
 SCHEMA_VERSION = 1
 

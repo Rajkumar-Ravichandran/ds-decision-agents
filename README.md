@@ -187,6 +187,37 @@ from 2,000 rows. This shows how diagnostics and estimators behaved in this speci
 It does not establish reliable inference when positivity fails or performance on real data. The
 Wilson intervals remain wide at 100 repetitions.
 
+### Evaluate a fixed treatment policy
+
+`cross_fitted_policy_value` estimates the mean outcome under a precomputed binary treatment rule.
+It uses cross-fitted propensity and treatment-specific outcome models, then reports doubly robust
+value estimates for the rule, treat-all, and treat-none. Policy improvements use paired score
+differences. The policy must use pre-treatment features and must be frozen or trained on separate
+data. Evaluating a rule learned from these same outcomes can give optimistic results. The outcome
+is interpreted so that higher values are better. This estimator assumes iid rows, unconfoundedness,
+and overlap; it does not handle clusters, stochastic rules, unmeasured confounding, or positivity
+failure.
+
+```python
+from dsal.causal.estimators import cross_fitted_policy_value
+
+# `treat_if_positive` is a frozen rule built from pre-treatment features.
+evaluation = cross_fitted_policy_value(
+    data,
+    treatment="assigned_treatment",
+    outcome="retained_revenue",
+    covariates=["prior_spend", "account_age_days"],
+    policy="treat_if_positive",
+    folds=5,
+    seed=20261221,
+)
+print(evaluation.to_dict()["improvement_vs_treat_all"])
+```
+
+The reported lift is an estimate of outcome change against the stated baseline. It is not a
+recommendation to treat any person or account. Review overlap and policy-weight diagnostics before
+you use the estimate.
+
 The causal `pretrend_test` tool also returns an `honest_did_inputs` object when period labels are
 numeric and equally spaced. It contains the ordered event-study coefficients and their full
 unit-clustered covariance matrix, with the omitted reference period excluded. You can pass it to

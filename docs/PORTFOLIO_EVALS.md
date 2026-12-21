@@ -25,4 +25,4 @@ Rising OSS in agent evals (SkillEvaluator, Headroom-style compression, DeepEval,
 
 **Abstain ↔ TraceBench evidence-ledgers:** `dsal.abstain_portfolio_export` false-success gate — see [`integrations/ABSTAIN_COMPOSE.md`](integrations/ABSTAIN_COMPOSE.md).
 
-**τ-bench / Harbor discover (Dec 2025):** offline portable run summaries on TraceBench — see [`integrations/TRACE_DISCOVER_COMPOSE.md`](integrations/TRACE_DISCOVER_COMPOSE.md) (pairs causal gates with `tau2-discover-import` and `harbor-run-discover-import`).
+**Harness discover (Dec 2025):** offline portable summaries on TraceBench — [`integrations/TRACE_DISCOVER_COMPOSE.md`](integrations/TRACE_DISCOVER_COMPOSE.md) (causal abstain + τ-bench, claw-eval, FrontierHarness, SanityHarness, RSI Eval). Harbor / Terminal-Bench path picker: TraceBench [`TERMINAL_BENCH_COMPOSE`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/TERMINAL_BENCH_COMPOSE.md).

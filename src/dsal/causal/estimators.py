@@ -124,6 +124,34 @@ class PolicyValueResult:
         }
 
 
+def _clustered_policy_folds(
+    treatment: np.ndarray, cluster_ids: np.ndarray, n_clusters: int, folds: int, seed: int
+) -> np.ndarray:
+    cluster_arm_counts = np.zeros((n_clusters, 2), dtype=int)
+    np.add.at(cluster_arm_counts, (cluster_ids, treatment.astype(int)), 1)
+    if np.any(np.sum(cluster_arm_counts > 0, axis=0) < folds):
+        raise ValueError("Each treatment group must occur in at least folds clusters")
+
+    rng = np.random.default_rng(seed)
+    tie_break = rng.random(n_clusters)
+    order = np.lexsort((tie_break, -cluster_arm_counts.max(axis=1)))
+    fold_arm_counts = np.zeros((folds, 2), dtype=int)
+    cluster_fold = np.full(n_clusters, -1, dtype=int)
+    arm_totals = np.maximum(cluster_arm_counts.sum(axis=0), 1)
+    for cluster_index in order:
+        candidates: list[tuple[float, float, int]] = []
+        for candidate in rng.permutation(folds):
+            proposed = fold_arm_counts.copy()
+            proposed[candidate] += cluster_arm_counts[cluster_index]
+            scaled = proposed / arm_totals
+            balance = float(np.square(scaled - scaled.mean(axis=0)).sum())
+            candidates.append((balance, rng.random(), int(candidate)))
+        chosen = min(candidates)[2]
+        cluster_fold[cluster_index] = chosen
+        fold_arm_counts[chosen] += cluster_arm_counts[cluster_index]
+    return cluster_fold[cluster_ids]
+
+
 def _round(x: Any, digits: int = 4) -> Any:
     if isinstance(x, float):
         return round(x, digits) if np.isfinite(x) else x
@@ -630,15 +658,18 @@ def cross_fitted_policy_value(
     folds: int = 5,
     seed: int = 0,
     clip: float = 0.01,
+    cluster: str | None = None,
 ) -> PolicyValueResult:
     """Estimate value for a fixed binary treatment rule with cross-fitted DR scores.
 
     The policy column must contain only pre-treatment decisions from a frozen or independently
     trained rule. Under iid sampling, unconfoundedness, overlap, and correct specification of
     either the propensity model or both outcome models, the scores estimate mean outcomes under
-    the policy, treat-all, and treat-none rules. The interval uses the empirical standard error
-    of each score; paired policy lifts use the row-wise score difference. This parametric
-    implementation does not fix misspecified nuisance models or positivity failures.
+    the policy, treat-all, and treat-none rules. Without ``cluster``, folds and standard errors
+    use independent rows. With ``cluster``, all rows in each cluster stay in one held-out fold,
+    and intervals use cluster-robust standard errors with a t reference distribution. Clustered
+    inference requires at least two independent clusters. This parametric implementation does
+    not fix misspecified nuisance models or positivity failures.
     """
     clip = _validate_clip(clip)
     if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
@@ -647,9 +678,16 @@ def cross_fitted_policy_value(
         raise ValueError("seed must be a non-negative integer")
     if not isinstance(policy, str) or not policy.strip():
         raise ValueError("policy must name a column with binary treatment decisions")
-    _validate_covariates(covariates, {treatment, outcome, policy})
+    forbidden = {treatment, outcome, policy}
+    if cluster is not None:
+        if not isinstance(cluster, str) or not cluster.strip():
+            raise ValueError("cluster must name a column with cluster identifiers")
+        forbidden.add(cluster)
+    _validate_covariates(covariates, forbidden)
     if policy not in df.columns:
         raise KeyError(f"Unknown policy column: {policy}")
+    if cluster is not None and cluster not in df.columns:
+        raise KeyError(f"Unknown cluster column: {cluster}")
 
     t = _binary(df, treatment)
     y = _numeric(df, [outcome])[outcome].to_numpy()
@@ -658,15 +696,23 @@ def cross_fitted_policy_value(
         raise ValueError("Policy decisions must be binary 0/1 values")
     decisions = policy_values.astype(int)
     x = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(t), 0))
-    arm_counts = np.bincount(t.astype(int), minlength=2)
-    if (arm_counts < folds).any():
-        raise ValueError("Each treatment group needs at least one observation per fold")
-
-    rng = np.random.default_rng(seed)
-    fold_id = np.empty(len(t), dtype=int)
-    for arm in (0, 1):
-        indices = rng.permutation(np.flatnonzero(t == arm))
-        fold_id[indices] = np.arange(len(indices)) % folds
+    cluster_ids: np.ndarray | None = None
+    if cluster is None:
+        arm_counts = np.bincount(t.astype(int), minlength=2)
+        if (arm_counts < folds).any():
+            raise ValueError("Each treatment group needs at least one observation per fold")
+        rng = np.random.default_rng(seed)
+        fold_id = np.empty(len(t), dtype=int)
+        for arm in (0, 1):
+            indices = rng.permutation(np.flatnonzero(t == arm))
+            fold_id[indices] = np.arange(len(indices)) % folds
+    else:
+        if df[cluster].isna().any():
+            raise ValueError("Cluster identifiers must not be missing")
+        cluster_ids, unique_clusters = pd.factorize(df[cluster], sort=False)
+        if len(unique_clusters) < max(2, folds):
+            raise ValueError("Clustered policy evaluation needs at least folds clusters")
+        fold_id = _clustered_policy_folds(t, cluster_ids, len(unique_clusters), folds, seed)
 
     design = np.column_stack((np.ones(len(t)), x))
     raw_e = np.empty(len(t), dtype=float)
@@ -720,8 +766,18 @@ def cross_fitted_policy_value(
 
     def score_estimate(name: str, values: np.ndarray, diagnostics: dict[str, Any]) -> Estimate:
         estimate = float(values.mean())
-        se = float(values.std(ddof=1) / np.sqrt(len(values)))
-        lo, hi = _interval(estimate, se)
+        if cluster_ids is None:
+            se = float(values.std(ddof=1) / np.sqrt(len(values)))
+            lo, hi = _interval(estimate, se)
+        else:
+            n_clusters = int(cluster_ids.max()) + 1
+            centered_sums = np.bincount(cluster_ids, weights=values - estimate, minlength=n_clusters)
+            se = float(
+                np.sqrt(n_clusters / (n_clusters - 1) * np.square(centered_sums).sum())
+                / len(values)
+            )
+            critical = float(stats.t.ppf(0.975, df=n_clusters - 1))
+            lo, hi = estimate - critical * se, estimate + critical * se
         return Estimate(name, estimate, se, lo, hi, len(values), diagnostics)
 
     diagnostics = {
@@ -731,6 +787,9 @@ def cross_fitted_policy_value(
         "seed": int(seed),
         "propensity_model": "logistic regression",
         "outcome_model": "separate linear regression by treatment arm",
+        "cluster_column": cluster,
+        "n_clusters": int(cluster_ids.max()) + 1 if cluster_ids is not None else None,
+        "standard_error_type": "cluster-robust CR1" if cluster_ids is not None else "iid",
         "policy_treated_share": float(decisions.mean()),
         "observed_treated_share": float(t.mean()),
         "matched_rows": int(np.sum(t == decisions)),

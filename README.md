@@ -194,8 +194,11 @@ It uses cross-fitted propensity and treatment-specific outcome models, then repo
 value estimates for the rule, treat-all, and treat-none. Policy improvements use paired score
 differences. The policy must use pre-treatment features and must be frozen or trained on separate
 data. Evaluating a rule learned from these same outcomes can give optimistic results. The outcome
-is interpreted so that higher values are better. This estimator assumes iid rows, unconfoundedness,
-and overlap; it does not handle clusters, stochastic rules, unmeasured confounding, or positivity
+is interpreted so that higher values are better. The default inference assumes iid rows. For
+repeated observations within independent users, sites, or other groups, pass the cluster column
+name. The estimator then keeps each cluster in one cross-fitting fold and uses cluster-robust
+standard errors with a t reference distribution. A small number of clusters can still give poor
+inference. The estimator does not handle stochastic rules, unmeasured confounding, or positivity
 failure.
 
 ```python
@@ -213,6 +216,10 @@ evaluation = cross_fitted_policy_value(
 )
 print(evaluation.to_dict()["improvement_vs_treat_all"])
 ```
+
+For grouped data, add `cluster="site_id"`. Do not also include the cluster identifier as a
+covariate. Clustered inference requires at least two clusters and can remain unreliable when the
+number of independent clusters is small.
 
 The reported lift is an estimate of outcome change against the stated baseline. It is not a
 recommendation to treat any person or account. Review overlap and policy-weight diagnostics before

@@ -1,0 +1,19 @@
+# Trace + discover compose (decisions ↔ TraceBench)
+
+When an agent influences **ship / hold / abstain**, decision simulators here supply **ground truth**. TraceBench supplies **trace, context, and offline discover** gates on the same evidence discipline (no LLM judges in CI).
+
+## Order (portfolio)
+
+1. **Causal / A/B simulators** — `abstain_portfolio_export` when scenarios are not identifiable ([`ABSTAIN_COMPOSE.md`](ABSTAIN_COMPOSE.md)).
+2. **Tool-output context** — KGA export → TraceBench `context-benchmark` (required evidence recall).
+3. **Tool–user policy sims** — Portable τ-bench summaries → `tau2-discover-import` ([TraceBench `TAU2_BENCH.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/TAU2_BENCH.md)).
+4. **Harness / sandbox tasks** — Harbor run summaries → `harbor-run-discover-import`; paired A/B via `harness-import-harbor-paired` ([`HARBOR_RUN_DISCOVER.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/HARBOR_RUN_DISCOVER.md)).
+5. **Discover drafts** — RELAI-shaped audits feed human discover → freeze → pin ([`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md)).
+
+Full import list: TraceBench [`PORTFOLIO_EVALS.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_EVALS.md).
+
+## Twist
+
+τ-bench and Harbor runs need API keys and sandboxes outside this repo. TraceBench imports **portable JSON summaries** only: failed tasks become discover findings; causal rows still gate **false_success** on abstain.
+
+Ledger: improvement workspace `github-portfolio/TREND_LEDGER.jsonl`. Hub: `github-portfolio/ABSTAIN_GATE_COMPOSE.md`.

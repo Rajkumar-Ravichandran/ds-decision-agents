@@ -129,16 +129,12 @@ def socratic_design_check(
                 say(
                     "That matches the simulator's design label. Now inspect the evidence with the tools."
                 )
-            else:
-                say("The re-check matches. Now inspect the evidence with the tools.")
-            return attempt == 0, True
-        if attempt == 0:
-            say(hints[0])
-            continue
-        if attempt == 1:
-            say(hints[1])
+                return True, True
+            if attempt == 1:
+                say("That matches. Use the tools to inspect the evidence and test your conclusion.")
+                return False, True
             say(
-                "The scenario's known label is "
+                "The re-check matches. The simulator's known label is "
                 + ("identifiable." if scenario.truth.identifiable else "not identifiable.")
             )
             say(
@@ -146,13 +142,27 @@ def socratic_design_check(
                 + ", ".join(scenario.truth.valid_strategies)
                 + "."
             )
+            say("Now inspect the evidence with the tools.")
+            return False, True
+        if attempt == 0:
+            say(hints[0])
+            continue
+        if attempt == 1:
+            say(hints[1])
             prompt = (
                 "Re-check from this evidence: is a causal effect identifiable? Answer yes or no."
             )
             continue
         say(
-            "The re-check did not match. Use the tools to inspect the design, then submit a scored conclusion."
+            "The simulator's known label is "
+            + ("identifiable." if scenario.truth.identifiable else "not identifiable.")
         )
+        say(
+            "The simulated valid strategies are: "
+            + ", ".join(scenario.truth.valid_strategies)
+            + "."
+        )
+        say("Use the tools to inspect the design, then submit a scored conclusion.")
     return False, False
 
 

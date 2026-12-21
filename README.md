@@ -44,8 +44,8 @@ Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and 
 `summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.
 
 `decide practice-causal --socratic` asks whether the scenario can identify a causal effect. It gives
-a hint after the first miss, explains the simulator's known design label after the second miss, then
-asks one re-check question before the user inspects tools.
+a hint after the first miss, gives another evidence cue after the second miss, then asks one re-check
+question before it reveals the design label. It shows the explanation after the re-check answer.
 The session reports first-try learning checks separately from causal-practice scores. The check uses
 synthetic scenarios and does not claim broad causal mastery. The mode is local, deterministic, and
 does not call a model.

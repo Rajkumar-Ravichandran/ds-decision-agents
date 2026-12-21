@@ -20,3 +20,5 @@ This repo grades **decision quality** on simulators (A/B, RCA, causal). Sibling 
 Rising OSS in agent evals (SkillEvaluator, Headroom-style compression, DeepEval agentic metrics) is triaged in the improvement workspace `github-portfolio/TREND_LEDGER.jsonl`. Integrations land as measured twists, not token-savings claims.
 
 **DeepEval (Dec 2025):** deterministic simulator goldens — see [`integrations/DEEPEVAL.md`](integrations/DEEPEVAL.md).
+
+**Giskard v3 (Dec 2025):** PASS/FAIL check suites without `giskard` in CI — see [`integrations/GISKARD.md`](integrations/GISKARD.md).

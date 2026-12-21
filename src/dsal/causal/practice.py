@@ -41,7 +41,7 @@ def practice_causal(
     scenarios = generate_scenarios(rounds, seed=scenario_seed, tier=tier)
     completed = correct = 0
     reward_sum = 0.0
-    learning_checks = first_try_correct = understood = 0
+    learning_checks = first_try_correct = understood = understood_after_help = 0
 
     for index, scenario in enumerate(scenarios, start=1):
         say(f"\n=== Causal case {index}/{rounds} · {scenario.id} · {tier} ===\n")
@@ -53,6 +53,7 @@ def practice_causal(
             learning_checks += 1
             first_try_correct += int(check[0])
             understood += int(check[1])
+            understood_after_help += int(check[1] and not check[0])
             say(
                 "Learning check: correct on first try."
                 if check[0]
@@ -85,10 +86,10 @@ def practice_causal(
         summary["learning_checks"] = learning_checks
         summary["learning_first_try_correct"] = first_try_correct
         summary["learning_understood"] = understood
-        summary["learning_understood_after_help"] = understood - first_try_correct
+        summary["learning_understood_after_help"] = understood_after_help
         say(
             f"Socratic checks: {understood}/{learning_checks} understood; "
-            f"{understood - first_try_correct} after help; "
+            f"{understood_after_help} after help; "
             f"{first_try_correct}/{learning_checks} passed on the first try."
         )
     say(

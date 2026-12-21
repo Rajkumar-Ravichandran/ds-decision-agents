@@ -342,6 +342,22 @@ def test_overid_test_matches_reference_and_detects_exclusion_violation():
         E.overid_test(df, "t", "y", ["z1"], [])
 
 
+@pytest.mark.parametrize(
+    ("instruments", "covariates", "message"),
+    [
+        (["z1", "z1"], [], "must not contain duplicates"),
+        (["t", "z1"], [], "must differ from treatment"),
+        (["y", "z1"], [], "must differ from treatment"),
+        (["x", "z1"], ["x"], "must differ from treatment"),
+        (["", "z2"], [], "non-empty strings"),
+        ([None, "z2"], [], "non-empty strings"),
+    ],
+)
+def test_overid_test_rejects_invalid_instrument_names(instruments, covariates, message):
+    with pytest.raises(ValueError, match=message):
+        E.overid_test(_two_instruments(), "t", "y", instruments, covariates)
+
+
 def test_instrument_balance_matches_statsmodels_robust_wald():
     rng = np.random.default_rng(4)
     df = pd.DataFrame({"a": rng.normal(size=2000), "b": rng.normal(size=2000)})

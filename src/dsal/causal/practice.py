@@ -107,7 +107,7 @@ def socratic_design_check(
     prompt = "Can the available design identify a causal effect? Answer yes or no."
     hints = (
         "Focus on how treatment was assigned and whether a valid comparison is available.",
-        "Check whether the scenario has a measured adjustment set, a valid instrument, or a valid time comparison.",
+        "Compare the evidence in the scenario with the assumptions needed for a causal claim.",
     )
     for attempt in range(3):
         try:

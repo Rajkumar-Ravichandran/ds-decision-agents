@@ -25,6 +25,7 @@ def practice_causal(
     rounds: int = 5,
     scenario_seed: int = 200_000,
     tier: str = "standard",
+    socratic: bool = False,
     ask: Callable[[str], str] = input,
     say: Callable[[str], Any] = print,
 ) -> dict[str, int | float]:
@@ -40,9 +41,25 @@ def practice_causal(
     scenarios = generate_scenarios(rounds, seed=scenario_seed, tier=tier)
     completed = correct = 0
     reward_sum = 0.0
+    learning_checks = first_try_correct = learned_after_help = 0
 
     for index, scenario in enumerate(scenarios, start=1):
         say(f"\n=== Causal case {index}/{rounds} · {scenario.id} · {tier} ===\n")
+        if socratic:
+            check = socratic_design_check(scenario, ask=ask, say=say)
+            if check is None:
+                say("Practice session stopped.")
+                break
+            learning_checks += 1
+            first_try_correct += int(check[0])
+            learned_after_help += int(check[1])
+            say(
+                "Learning check: correct on first try."
+                if check[0]
+                else "Learning check: re-check passed after help."
+                if check[1]
+                else "Learning check: review this design concept again."
+            )
         score = play_scenario(scenario, ask=ask, say=say)
         if score is None:
             say("Practice session stopped.")
@@ -64,11 +81,79 @@ def practice_causal(
         "correct": correct,
         "mean_reward": round(reward_sum / completed, 4) if completed else 0.0,
     }
+    if socratic:
+        summary["learning_checks"] = learning_checks
+        summary["learning_first_try_correct"] = first_try_correct
+        summary["learning_understood_after_help"] = learned_after_help
+        say(
+            f"Socratic checks: {learned_after_help}/{learning_checks} passed after help; "
+            f"{first_try_correct}/{learning_checks} passed on the first try."
+        )
     say(
         f"\nSession result: {correct}/{completed} correct · "
         f"mean reward {summary['mean_reward']:.2f}"
     )
     return summary
+
+
+def socratic_design_check(
+    scenario: Scenario,
+    ask: Callable[[str], str] = input,
+    say: Callable[[str], Any] = print,
+) -> tuple[bool, bool] | None:
+    """Ask one bounded design question and use known simulator truth to guide retries."""
+    say("Socratic check: read the scenario, then answer one question before using tools.")
+    say(f"Question: {scenario.question}\nContext: {scenario.context}")
+    prompt = "Can the available design identify a causal effect? Answer yes or no."
+    hints = (
+        "Focus on how treatment was assigned and whether a valid comparison is available.",
+        "Check whether the scenario has a measured adjustment set, a valid instrument, or a valid time comparison.",
+    )
+    for attempt in range(3):
+        try:
+            answer = ask(f"\n{prompt}\n> ")
+        except (EOFError, KeyboardInterrupt):
+            return None
+        normalized = answer.strip().lower()
+        if normalized in {"quit", "exit", ":q"}:
+            return None
+        answer_head = normalized.split(maxsplit=1)[0].strip(".,:;") if normalized else ""
+        if answer_head in {"yes", "y"}:
+            predicted = True
+        elif answer_head in {"no", "n"}:
+            predicted = False
+        else:
+            predicted = None
+        if predicted is scenario.truth.identifiable:
+            if attempt == 0:
+                say(
+                    "That matches the simulator's design label. Now inspect the evidence with the tools."
+                )
+            else:
+                say("The re-check matches. Now inspect the evidence with the tools.")
+            return attempt == 0, True
+        if attempt == 0:
+            say(hints[0])
+            continue
+        if attempt == 1:
+            say(hints[1])
+            say(
+                "The scenario's known label is "
+                + ("identifiable." if scenario.truth.identifiable else "not identifiable.")
+            )
+            say(
+                "The simulated valid strategies are: "
+                + ", ".join(scenario.truth.valid_strategies)
+                + "."
+            )
+            prompt = (
+                "Re-check from this evidence: is a causal effect identifiable? Answer yes or no."
+            )
+            continue
+        say(
+            "The re-check did not match. Use the tools to inspect the design, then submit a scored conclusion."
+        )
+    return False, False
 
 
 def play_scenario(

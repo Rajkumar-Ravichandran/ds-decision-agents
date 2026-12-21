@@ -34,8 +34,11 @@ def practice_causal_cmd(
     rounds: int = typer.Option(5, min=1, max=40, help="Number of simulated cases."),
     scenario_seed: int = typer.Option(200_000, help="Seed for repeatable scenarios."),
     tier: str = typer.Option("standard", help="Scenario tier: standard or hard."),
+    socratic: bool = typer.Option(
+        False, "--socratic", help="Ask a grounded design question before each tool exercise."
+    ),
 ) -> None:
-    """Play causal-inference cases with interactive tools and deterministic scoring."""
+    """Play causal cases with deterministic scoring and optional Socratic checks."""
     from dsal.causal.practice import PRACTICE_TIERS, practice_causal
 
     if tier not in PRACTICE_TIERS:
@@ -45,6 +48,7 @@ def practice_causal_cmd(
             rounds=rounds,
             scenario_seed=scenario_seed,
             tier=tier,
+            socratic=socratic,
             ask=input,
             say=lambda text: console.print(text, markup=False),
         )

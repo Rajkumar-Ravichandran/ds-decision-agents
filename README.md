@@ -207,6 +207,10 @@ uv run python experiments/evaluate_aipw_doubly_robust.py \
 ```
 ```
 
+## Related portfolio repos
+
+See [docs/PORTFOLIO_EVALS.md](docs/PORTFOLIO_EVALS.md) for how this simulator lines up with [TraceBench](https://github.com/Rajkumar-Ravichandran/TraceBench) trace regression and [knowledge-graph-data-agent](https://github.com/Rajkumar-Ravichandran/knowledge-graph-data-agent) warehouse evals.
+
 ## Layout
 
 ```

@@ -1,9 +1,18 @@
 import sys
 from pathlib import Path
 
+import numpy as np
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from experiments.evaluate_aipw_doubly_robust import _markdown, _summarize, _wilson, run
+from experiments.evaluate_aipw_doubly_robust import (
+    _markdown,
+    _simulate,
+    _summarize,
+    _wilson,
+    run,
+)
 
 
 def test_aipw_summary_reports_conditional_and_all_run_rates():
@@ -100,3 +109,16 @@ def test_poor_overlap_case_reports_weight_and_effective_sample_diagnostics():
         "finite-sample overlap stress test"
         in result["protocol"]["cases"]["poor_overlap_correct_nuisance_models"]
     )
+
+
+def test_heterogeneous_overlap_case_uses_population_average_effect_truth():
+    frame, truth = _simulate(
+        "poor_overlap_heterogeneous_effect_correct_nuisance_models",
+        np.random.default_rng(81),
+        5000,
+    )
+
+    assert truth == 2.0
+    assert frame["true_effect"].tolist() == pytest.approx(2.0 + 1.5 * frame["x"])
+    assert frame["true_effect"].mean() == pytest.approx(truth, abs=0.1)
+    assert frame["true_effect"].std() > 1.4

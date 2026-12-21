@@ -180,12 +180,12 @@ diagnostics. The current implementation uses linear nuisance models. Tests cover
 either one of the two model types is misspecified. No benchmark performance result is claimed for
 an LLM using this tool. The [reproducible 100-replicate simulation](docs/evaluations/aipw-crossfit-20261217/aipw-simulation.md)
 reports conditional coverage, estimator success, usable coverage, and weight diagnostics. It adds
-a finite-sample poor-overlap case with correctly specified nuisance models. In that case, AIPW
-coverage was 97% with RMSE 0.094, while IPW coverage was 71% with RMSE 0.306; the mean AIPW
-clipped share was 0.130 and the mean treated and control effective sample sizes were 198 and 229
-from 2,000 rows. This shows how diagnostics and estimators behaved in this specific simulation.
-It does not establish reliable inference when positivity fails or performance on real data. The
-Wilson intervals remain wide at 100 repetitions.
+finite-sample poor-overlap cases with constant and heterogeneous treatment effects. In the
+heterogeneous case, AIPW coverage was 94% with RMSE 0.112, compared with 75% and RMSE 0.464 for
+IPW. Linear regression adjustment had 71% coverage and RMSE 0.126. The mean AIPW clipped share
+was 0.127. This is one parametric simulation with correctly specified nuisance models, and its
+Wilson intervals remain wide at 100 repetitions. It does not establish reliable inference when
+positivity fails or performance on real data.
 
 ### Evaluate a fixed treatment policy
 

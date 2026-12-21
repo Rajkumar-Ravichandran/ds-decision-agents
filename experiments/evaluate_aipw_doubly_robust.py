@@ -41,9 +41,17 @@ def _simulate(case: str, rng: np.random.Generator, n: int) -> tuple[pd.DataFrame
         effect = 2.5
         t = (rng.uniform(size=n) < probability).astype(int)
         y = effect * t + 1.4 * x + rng.normal(size=n)
+    elif case == "poor_overlap_heterogeneous_effect_correct_nuisance_models":
+        probability = 1 / (1 + np.exp(-(-0.2 + 3.0 * x)))
+        effect = 2.0
+        t = (rng.uniform(size=n) < probability).astype(int)
+        y = 1.4 * x + t * (effect + 1.5 * x) + rng.normal(size=n)
     else:
         raise ValueError(f"Unknown simulation case: {case}")
-    return pd.DataFrame({"t": t, "x": x, "y": y}), effect
+    frame = pd.DataFrame({"t": t, "x": x, "y": y})
+    if case == "poor_overlap_heterogeneous_effect_correct_nuisance_models":
+        frame["true_effect"] = effect + 1.5 * x
+    return frame, effect
 
 
 def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -99,6 +107,7 @@ def run(replicates: int, n: int, seed: int) -> dict[str, Any]:
         "correct_outcome_misspecified_propensity": {},
         "correct_propensity_misspecified_outcome": {},
         "poor_overlap_correct_nuisance_models": {},
+        "poor_overlap_heterogeneous_effect_correct_nuisance_models": {},
     }
     for case_index, case in enumerate(cases):
         results = {name: [] for name in ("cross_fitted_aipw", "ipw", "regression_adjustment")}
@@ -169,6 +178,13 @@ def run(replicates: int, n: int, seed: int) -> dict[str, Any]:
                     "are correctly specified and the treatment effect is constant. This is a finite-"
                     "sample overlap stress test, not a violation-proof identification design."
                 ),
+                "poor_overlap_heterogeneous_effect_correct_nuisance_models": (
+                    "Treatment logit has a steep linear effect of x. The true effect is 2 + 1.5*x, "
+                    "so the population average treatment effect is 2 for standard normal x. "
+                    "Separate linear outcome models and the logistic propensity are correctly "
+                    "specified. This finite-sample stress test does not establish reliable inference "
+                    "when positivity fails."
+                ),
             },
             "limits": [
                 "Synthetic iid rows only; no unmeasured confounding.",
@@ -191,7 +207,8 @@ def _markdown(result: dict[str, Any]) -> str:
         f"per case, and `{protocol['sample_size']}` rows per replicate.",
         "",
         "Two cases check AIPW when one nuisance model is correct and the other is misspecified. "
-        "A third case stresses poor overlap with correctly specified nuisance models. "
+        "Two cases stress poor overlap with correctly specified nuisance models, one with a "
+        "constant effect and one with a treatment effect that varies with x. "
         "Intervals use the estimator's normal approximation. Coverage is conditional on a "
         "successful estimate. Success rate includes every attempted replication. Usable coverage "
         "is the share of all attempts that produced an interval covering the truth. Wilson 95% "

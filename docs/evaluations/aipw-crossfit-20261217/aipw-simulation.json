@@ -3,7 +3,8 @@
     "cases": {
       "correct_outcome_misspecified_propensity": "Treatment logit depends on x and x squared; the fitted propensity uses x only. Outcome is linear in x with a constant treatment effect.",
       "correct_propensity_misspecified_outcome": "Treatment logit is linear in x; the fitted outcome uses x only, while the true outcome also contains x squared.",
-      "poor_overlap_correct_nuisance_models": "Treatment logit has a steep linear effect of x, which creates few observations in one treatment arm at the covariate extremes. Both fitted nuisance models are correctly specified and the treatment effect is constant. This is a finite-sample overlap stress test, not a violation-proof identification design."
+      "poor_overlap_correct_nuisance_models": "Treatment logit has a steep linear effect of x, which creates few observations in one treatment arm at the covariate extremes. Both fitted nuisance models are correctly specified and the treatment effect is constant. This is a finite-sample overlap stress test, not a violation-proof identification design.",
+      "poor_overlap_heterogeneous_effect_correct_nuisance_models": "Treatment logit has a steep linear effect of x. The true effect is 2 + 1.5*x, so the population average treatment effect is 2 for standard normal x. Separate linear outcome models and the logistic propensity are correctly specified. This finite-sample stress test does not establish reliable inference when positivity fails."
     },
     "covariates": [
       "x"
@@ -275,6 +276,92 @@
         "usable_coverage_wilson_95": [
           0.8752318455410406,
           0.9722138760368118
+        ]
+      }
+    },
+    "poor_overlap_heterogeneous_effect_correct_nuisance_models": {
+      "cross_fitted_aipw": {
+        "bias": -0.009702286007793397,
+        "coverage": 0.94,
+        "coverage_wilson_95": [
+          0.8752318455410406,
+          0.9722138760368118
+        ],
+        "covered": 94,
+        "failures": 0,
+        "mean_ess_control": 232.93525299247042,
+        "mean_ess_treated": 196.85147835225027,
+        "mean_max_weight": 90.42241792721346,
+        "mean_share_clipped_propensity": 0.126995,
+        "mean_share_extreme_propensity": 0.3265849999999999,
+        "replicates": 100,
+        "rmse": 0.11175060118123276,
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.94,
+        "usable_coverage_wilson_95": [
+          0.8752318455410406,
+          0.9722138760368118
+        ]
+      },
+      "ipw": {
+        "bias": 0.37975332678482515,
+        "coverage": 0.75,
+        "coverage_wilson_95": [
+          0.656955364519384,
+          0.8245478863771232
+        ],
+        "covered": 75,
+        "failures": 0,
+        "mean_ess_control": 238.12038817720375,
+        "mean_ess_treated": 203.44623142911115,
+        "mean_max_weight": 89.46849673122604,
+        "mean_share_clipped_propensity": null,
+        "mean_share_extreme_propensity": 0.3264,
+        "replicates": 100,
+        "rmse": 0.46413311673549196,
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.75,
+        "usable_coverage_wilson_95": [
+          0.656955364519384,
+          0.8245478863771232
+        ]
+      },
+      "regression_adjustment": {
+        "bias": 0.10616678934405538,
+        "coverage": 0.71,
+        "coverage_wilson_95": [
+          0.6146110882442888,
+          0.7898516425087772
+        ],
+        "covered": 71,
+        "failures": 0,
+        "mean_ess_control": null,
+        "mean_ess_treated": null,
+        "mean_max_weight": null,
+        "mean_share_clipped_propensity": null,
+        "mean_share_extreme_propensity": null,
+        "replicates": 100,
+        "rmse": 0.12631242894730652,
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.71,
+        "usable_coverage_wilson_95": [
+          0.6146110882442888,
+          0.7898516425087772
         ]
       }
     }

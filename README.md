@@ -173,20 +173,19 @@ uses the orthogonal-score and cross-fitting approach described in [double/debias
 for treatment effects](https://doi.org/10.1257/aer.p20171038). Under unconfoundedness and adequate
 overlap, it is consistent if the propensity model is correct or both outcome models are correct.
 Cross-fitting prevents each row from fitting the nuisance predictions used for its own score. It
-does not address unmeasured confounding, poor overlap, or misspecification of both model types. The
-default propensity clip can invalidate the correct-propensity condition when it truncates true
-scores, so inspect `share_clipped_propensity` in the tool diagnostics. The two simulated cases had
-no clipped predictions. The current implementation uses linear nuisance models. Tests
-cover recovery when either one of the two model types is misspecified. No benchmark performance result
-is claimed for an LLM using this tool. The [reproducible 100-replicate simulation](docs/evaluations/aipw-crossfit-20261217/aipw-simulation.md)
-reports coverage conditional on estimator success, estimator success rate, and the share of all
-attempts that produced a covering interval. It shows 96% conditional interval coverage and RMSE
-0.048 for AIPW when the outcome model is correct and the propensity model is misspecified. When
-the propensity model is correct and the outcome model is misspecified, AIPW conditional coverage
-is 95% with RMSE 0.343, while IPW conditional coverage is 96% with RMSE 0.271.
-This illustrates that AIPW can retain coverage under the tested misspecification, but it does not
-always reduce error versus a correctly specified single nuisance model. The Wilson intervals are
-wide at 100 repetitions, and these simulated results do not establish performance on real data.
+does not address unmeasured confounding, lack of positivity, or misspecification of both model
+types. The default propensity clip can invalidate the correct-propensity condition when it
+truncates true scores, so inspect `share_clipped_propensity` and the effective sample size
+diagnostics. The current implementation uses linear nuisance models. Tests cover recovery when
+either one of the two model types is misspecified. No benchmark performance result is claimed for
+an LLM using this tool. The [reproducible 100-replicate simulation](docs/evaluations/aipw-crossfit-20261217/aipw-simulation.md)
+reports conditional coverage, estimator success, usable coverage, and weight diagnostics. It adds
+a finite-sample poor-overlap case with correctly specified nuisance models. In that case, AIPW
+coverage was 97% with RMSE 0.094, while IPW coverage was 71% with RMSE 0.306; the mean AIPW
+clipped share was 0.130 and the mean treated and control effective sample sizes were 198 and 229
+from 2,000 rows. This shows how diagnostics and estimators behaved in this specific simulation.
+It does not establish reliable inference when positivity fails or performance on real data. The
+Wilson intervals remain wide at 100 repetitions.
 
 The causal `pretrend_test` tool also returns an `honest_did_inputs` object when period labels are
 numeric and equally spaced. It contains the ordered event-study coefficients and their full

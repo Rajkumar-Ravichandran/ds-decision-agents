@@ -2,7 +2,8 @@
   "protocol": {
     "cases": {
       "correct_outcome_misspecified_propensity": "Treatment logit depends on x and x squared; the fitted propensity uses x only. Outcome is linear in x with a constant treatment effect.",
-      "correct_propensity_misspecified_outcome": "Treatment logit is linear in x; the fitted outcome uses x only, while the true outcome also contains x squared."
+      "correct_propensity_misspecified_outcome": "Treatment logit is linear in x; the fitted outcome uses x only, while the true outcome also contains x squared.",
+      "poor_overlap_correct_nuisance_models": "Treatment logit has a steep linear effect of x, which creates few observations in one treatment arm at the covariate extremes. Both fitted nuisance models are correctly specified and the treatment effect is constant. This is a finite-sample overlap stress test, not a violation-proof identification design."
     },
     "covariates": [
       "x"
@@ -11,7 +12,8 @@
     "limits": [
       "Synthetic iid rows only; no unmeasured confounding.",
       "Both nuisance models are parametric and use one measured covariate.",
-      "Does not test poor overlap, clustered data, or LLM strategy selection."
+      "The poor-overlap case is a finite-sample stress test; it does not establish reliable inference when positivity fails.",
+      "Does not test clustered data or LLM strategy selection."
     ],
     "replicates_per_case": 100,
     "sample_size": 2000,
@@ -28,7 +30,11 @@
         ],
         "covered": 96,
         "failures": 0,
+        "mean_ess_control": 798.2890950620891,
+        "mean_ess_treated": 1106.267167249997,
+        "mean_max_weight": 4.739013255409587,
         "mean_share_clipped_propensity": 0.0,
+        "mean_share_extreme_propensity": 5e-06,
         "replicates": 100,
         "rmse": 0.048239430191829975,
         "success_rate": 1.0,
@@ -52,7 +58,11 @@
         ],
         "covered": 96,
         "failures": 0,
+        "mean_ess_control": 798.4810758063485,
+        "mean_ess_treated": 1107.7531882840012,
+        "mean_max_weight": 4.588894678436583,
         "mean_share_clipped_propensity": null,
+        "mean_share_extreme_propensity": 5e-06,
         "replicates": 100,
         "rmse": 0.08263243688230916,
         "success_rate": 1.0,
@@ -76,7 +86,11 @@
         ],
         "covered": 95,
         "failures": 0,
+        "mean_ess_control": null,
+        "mean_ess_treated": null,
+        "mean_max_weight": null,
         "mean_share_clipped_propensity": null,
+        "mean_share_extreme_propensity": null,
         "replicates": 100,
         "rmse": 0.04906539307553507,
         "success_rate": 1.0,
@@ -102,7 +116,11 @@
         ],
         "covered": 95,
         "failures": 0,
+        "mean_ess_control": 974.1114670391743,
+        "mean_ess_treated": 777.8454671273987,
+        "mean_max_weight": 10.403485596489697,
         "mean_share_clipped_propensity": 0.0,
+        "mean_share_extreme_propensity": 0.000125,
         "replicates": 100,
         "rmse": 0.34259927944001956,
         "success_rate": 1.0,
@@ -126,7 +144,11 @@
         ],
         "covered": 96,
         "failures": 0,
+        "mean_ess_control": 975.8456349502471,
+        "mean_ess_treated": 779.9998307848147,
+        "mean_max_weight": 10.116214467476102,
         "mean_share_clipped_propensity": null,
+        "mean_share_extreme_propensity": 0.00010500000000000002,
         "replicates": 100,
         "rmse": 0.27129056253197864,
         "success_rate": 1.0,
@@ -150,7 +172,11 @@
         ],
         "covered": 89,
         "failures": 0,
+        "mean_ess_control": null,
+        "mean_ess_treated": null,
+        "mean_max_weight": null,
         "mean_share_clipped_propensity": null,
+        "mean_share_extreme_propensity": null,
         "replicates": 100,
         "rmse": 0.2046343458907635,
         "success_rate": 1.0,
@@ -163,6 +189,92 @@
         "usable_coverage_wilson_95": [
           0.8136870349691969,
           0.9374580364293543
+        ]
+      }
+    },
+    "poor_overlap_correct_nuisance_models": {
+      "cross_fitted_aipw": {
+        "bias": 0.000835427091138854,
+        "coverage": 0.97,
+        "coverage_wilson_95": [
+          0.9154806357094724,
+          0.9897454759759611
+        ],
+        "covered": 97,
+        "failures": 0,
+        "mean_ess_control": 228.61991006258916,
+        "mean_ess_treated": 197.57558557717542,
+        "mean_max_weight": 91.22166879661125,
+        "mean_share_clipped_propensity": 0.12961499999999998,
+        "mean_share_extreme_propensity": 0.33013,
+        "replicates": 100,
+        "rmse": 0.09373434402196004,
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.97,
+        "usable_coverage_wilson_95": [
+          0.9154806357094724,
+          0.9897454759759611
+        ]
+      },
+      "ipw": {
+        "bias": 0.24171261416621853,
+        "coverage": 0.71,
+        "coverage_wilson_95": [
+          0.6146110882442888,
+          0.7898516425087772
+        ],
+        "covered": 71,
+        "failures": 0,
+        "mean_ess_control": 235.09086361314644,
+        "mean_ess_treated": 201.5001931871333,
+        "mean_max_weight": 90.92106171690334,
+        "mean_share_clipped_propensity": null,
+        "mean_share_extreme_propensity": 0.329505,
+        "replicates": 100,
+        "rmse": 0.30633555619434444,
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.71,
+        "usable_coverage_wilson_95": [
+          0.6146110882442888,
+          0.7898516425087772
+        ]
+      },
+      "regression_adjustment": {
+        "bias": 0.004516104611881277,
+        "coverage": 0.94,
+        "coverage_wilson_95": [
+          0.8752318455410406,
+          0.9722138760368118
+        ],
+        "covered": 94,
+        "failures": 0,
+        "mean_ess_control": null,
+        "mean_ess_treated": null,
+        "mean_max_weight": null,
+        "mean_share_clipped_propensity": null,
+        "mean_share_extreme_propensity": null,
+        "replicates": 100,
+        "rmse": 0.05711663530495883,
+        "success_rate": 1.0,
+        "success_rate_wilson_95": [
+          0.9630065017930143,
+          1.0
+        ],
+        "successful": 100,
+        "usable_coverage_rate": 0.94,
+        "usable_coverage_wilson_95": [
+          0.8752318455410406,
+          0.9722138760368118
         ]
       }
     }

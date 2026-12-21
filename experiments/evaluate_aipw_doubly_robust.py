@@ -1,4 +1,4 @@
-"""Monte Carlo check of AIPW when one nuisance model is misspecified."""
+"""Monte Carlo checks for AIPW under nuisance misspecification and poor overlap."""
 
 from __future__ import annotations
 
@@ -36,6 +36,11 @@ def _simulate(case: str, rng: np.random.Generator, n: int) -> tuple[pd.DataFrame
         effect = 4.0
         t = (rng.uniform(size=n) < probability).astype(int)
         y = effect * t + 1.5 * x + 3.0 * x**2 + rng.normal(size=n)
+    elif case == "poor_overlap_correct_nuisance_models":
+        probability = 1 / (1 + np.exp(-(-0.2 + 3.0 * x)))
+        effect = 2.5
+        t = (rng.uniform(size=n) < probability).astype(int)
+        y = effect * t + 1.4 * x + rng.normal(size=n)
     else:
         raise ValueError(f"Unknown simulation case: {case}")
     return pd.DataFrame({"t": t, "x": x, "y": y}), effect
@@ -50,6 +55,14 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         for row in successful
         if row["share_clipped_propensity"] is not None
     ]
+    extreme_shares = [
+        row["share_extreme_propensity"]
+        for row in successful
+        if row.get("share_extreme_propensity") is not None
+    ]
+    ess_treated = [row["ess_treated"] for row in successful if row.get("ess_treated") is not None]
+    ess_control = [row["ess_control"] for row in successful if row.get("ess_control") is not None]
+    max_weights = [row["max_weight"] for row in successful if row.get("max_weight") is not None]
     attempted = len(rows)
     success_count = len(successful)
     return {
@@ -68,6 +81,12 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "mean_share_clipped_propensity": (
             float(np.mean(clipped_shares)) if clipped_shares else None
         ),
+        "mean_share_extreme_propensity": (
+            float(np.mean(extreme_shares)) if extreme_shares else None
+        ),
+        "mean_ess_treated": float(np.mean(ess_treated)) if ess_treated else None,
+        "mean_ess_control": float(np.mean(ess_control)) if ess_control else None,
+        "mean_max_weight": float(np.mean(max_weights)) if max_weights else None,
     }
 
 
@@ -79,6 +98,7 @@ def run(replicates: int, n: int, seed: int) -> dict[str, Any]:
     cases = {
         "correct_outcome_misspecified_propensity": {},
         "correct_propensity_misspecified_outcome": {},
+        "poor_overlap_correct_nuisance_models": {},
     }
     for case_index, case in enumerate(cases):
         results = {name: [] for name in ("cross_fitted_aipw", "ipw", "regression_adjustment")}
@@ -103,6 +123,12 @@ def run(replicates: int, n: int, seed: int) -> dict[str, Any]:
                             "share_clipped_propensity": estimate.diagnostics.get(
                                 "share_clipped_propensity"
                             ),
+                            "share_extreme_propensity": estimate.diagnostics.get(
+                                "share_extreme_propensity"
+                            ),
+                            "ess_treated": estimate.diagnostics.get("ess_treated"),
+                            "ess_control": estimate.diagnostics.get("ess_control"),
+                            "max_weight": estimate.diagnostics.get("max_weight"),
                             "error": None,
                         }
                     )
@@ -113,6 +139,10 @@ def run(replicates: int, n: int, seed: int) -> dict[str, Any]:
                             "truth": truth,
                             "covered": False,
                             "share_clipped_propensity": None,
+                            "share_extreme_propensity": None,
+                            "ess_treated": None,
+                            "ess_control": None,
+                            "max_weight": None,
                             "error": f"{type(exc).__name__}: {exc}",
                         }
                     )
@@ -133,11 +163,19 @@ def run(replicates: int, n: int, seed: int) -> dict[str, Any]:
                     "Treatment logit is linear in x; the fitted outcome uses x only, while the "
                     "true outcome also contains x squared."
                 ),
+                "poor_overlap_correct_nuisance_models": (
+                    "Treatment logit has a steep linear effect of x, which creates few observations "
+                    "in one treatment arm at the covariate extremes. Both fitted nuisance models "
+                    "are correctly specified and the treatment effect is constant. This is a finite-"
+                    "sample overlap stress test, not a violation-proof identification design."
+                ),
             },
             "limits": [
                 "Synthetic iid rows only; no unmeasured confounding.",
                 "Both nuisance models are parametric and use one measured covariate.",
-                "Does not test poor overlap, clustered data, or LLM strategy selection.",
+                "The poor-overlap case is a finite-sample stress test; it does not establish reliable "
+                "inference when positivity fails.",
+                "Does not test clustered data or LLM strategy selection.",
             ],
         },
         "results": cases,
@@ -152,16 +190,19 @@ def _markdown(result: dict[str, Any]) -> str:
         f"Protocol seed `{protocol['seed']}`, `{protocol['replicates_per_case']}` replicates "
         f"per case, and `{protocol['sample_size']}` rows per replicate.",
         "",
-        "The cases check AIPW when one nuisance model is correct and the other is misspecified. "
+        "Two cases check AIPW when one nuisance model is correct and the other is misspecified. "
+        "A third case stresses poor overlap with correctly specified nuisance models. "
         "Intervals use the estimator's normal approximation. Coverage is conditional on a "
         "successful estimate. Success rate includes every attempted replication. Usable coverage "
         "is the share of all attempts that produced an interval covering the truth. Wilson 95% "
-        "intervals are reported for all three rates. Mean clipping is reported for AIPW.",
+        "intervals are reported for all three rates. Propensity, effective sample size, and weight "
+        "diagnostics are reported where available.",
         "",
         "| Case | Estimator | Conditional coverage | Coverage Wilson 95% | Success rate | "
         "Success Wilson 95% | Usable coverage | Usable coverage Wilson 95% | Bias | RMSE | "
-        "Mean clipped share |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "Mean clipped share | Mean extreme share | Mean treated ESS | Mean control ESS | "
+        "Mean max weight |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for case, models in result["results"].items():
         for method, metrics in models.items():
@@ -196,11 +237,20 @@ def _markdown(result: dict[str, Any]) -> str:
             )
             clipped = metrics["mean_share_clipped_propensity"]
             clipped_text = f"{clipped:.3f}" if clipped is not None else "n/a"
+            extreme = metrics["mean_share_extreme_propensity"]
+            extreme_text = f"{extreme:.3f}" if extreme is not None else "n/a"
+            ess_treated = metrics["mean_ess_treated"]
+            ess_treated_text = f"{ess_treated:.1f}" if ess_treated is not None else "n/a"
+            ess_control = metrics["mean_ess_control"]
+            ess_control_text = f"{ess_control:.1f}" if ess_control is not None else "n/a"
+            max_weight = metrics["mean_max_weight"]
+            max_weight_text = f"{max_weight:.1f}" if max_weight is not None else "n/a"
             lines.append(
                 f"| `{case}` | `{method}` | {coverage_text} | {coverage_interval_text} | "
                 f"{success_text} ({metrics['successful']}/{metrics['replicates']}) | "
                 f"{success_interval_text} | {usable_coverage_text} | {usable_interval_text} | "
-                f"{bias_text} | {rmse_text} | {clipped_text} |"
+                f"{bias_text} | {rmse_text} | {clipped_text} | {extreme_text} | "
+                f"{ess_treated_text} | {ess_control_text} | {max_weight_text} |"
             )
     lines.extend(["", "## Limits", ""])
     lines.extend(f"- {limit}" for limit in protocol["limits"])

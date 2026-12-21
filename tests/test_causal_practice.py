@@ -137,14 +137,16 @@ def test_socratic_design_check_uses_known_truth_and_records_first_try():
     assert any("matches the simulator's design label" in line for line in output)
 
 
-def test_socratic_design_check_explains_after_two_misses_and_rechecks():
+def test_socratic_third_response_rechecks_before_revealing_truth():
     scenario = make_scenario("unobserved_confounding", 0, seed=200_000)
     answers = iter(("yes", "yes", "no"))
     timeline: list[str] = []
 
     def ask(prompt: str) -> str:
         timeline.append(f"ASK: {prompt}")
-        return next(answers)
+        answer = next(answers)
+        timeline.append(f"ANSWER: {answer}")
+        return answer
 
     result = socratic_design_check(scenario, ask=ask, say=timeline.append)
     assert result == (False, True)
@@ -156,6 +158,9 @@ def test_socratic_design_check_explains_after_two_misses_and_rechecks():
         i for i, line in enumerate(timeline) if "known label is not identifiable" in line
     )
     assert recheck_index < reveal_index
+    recheck_answer_index = next(i for i, line in enumerate(timeline) if line == "ANSWER: no")
+    assert recheck_answer_index < reveal_index
+    assert len([line for line in timeline if line.startswith("ANSWER:")]) == 3
     before_recheck = "\n".join(timeline[:recheck_index]).lower()
     assert "known label" not in before_recheck
     assert "simulated valid strategies" not in before_recheck
@@ -175,7 +180,9 @@ def test_socratic_design_check_marks_failed_recheck_as_not_understood():
 
     def ask(prompt: str) -> str:
         timeline.append(f"ASK: {prompt}")
-        return next(answers)
+        answer = next(answers)
+        timeline.append(f"ANSWER: {answer}")
+        return answer
 
     result = socratic_design_check(scenario, ask=ask, say=timeline.append)
     assert result == (False, False)
@@ -186,9 +193,18 @@ def test_socratic_design_check_marks_failed_recheck_as_not_understood():
         i for i, line in enumerate(timeline) if "known label is not identifiable" in line
     )
     assert recheck_index < reveal_index
+    recheck_answer_index = next(
+        i for i, line in enumerate(timeline) if i > recheck_index and line == "ANSWER: yes"
+    )
+    assert recheck_answer_index < reveal_index
 
 
-def test_socratic_practice_reports_learning_separately_from_case_score():
+def test_socratic_practice_reports_learning_separately_from_case_score(monkeypatch):
+    scenario = make_scenario("randomized", 0, seed=200_000)
+    monkeypatch.setattr(
+        "dsal.causal.practice.generate_scenarios",
+        lambda rounds, seed, tier: [scenario],
+    )
     answers = iter(("yes", "quit"))
     result = practice_causal(
         rounds=1,
@@ -199,8 +215,29 @@ def test_socratic_practice_reports_learning_separately_from_case_score():
     )
     assert result["learning_checks"] == 1
     assert result["learning_first_try_correct"] == 1
-    assert result["learning_understood_after_help"] == 1
+    assert result["learning_understood"] == 1
+    assert result["learning_understood_after_help"] == 0
     assert result["completed"] == 0
+
+
+def test_socratic_practice_counts_success_after_help_separately(monkeypatch):
+    scenario = make_scenario("unobserved_confounding", 0, seed=200_000)
+    monkeypatch.setattr(
+        "dsal.causal.practice.generate_scenarios",
+        lambda rounds, seed, tier: [scenario],
+    )
+    answers = iter(("yes", "yes", "no", "quit"))
+    result = practice_causal(
+        rounds=1,
+        scenario_seed=200_000,
+        socratic=True,
+        ask=lambda _: next(answers),
+        say=lambda _: None,
+    )
+    assert result["learning_checks"] == 1
+    assert result["learning_first_try_correct"] == 0
+    assert result["learning_understood"] == 1
+    assert result["learning_understood_after_help"] == 1
 
 
 def test_cli_practice_causal_accepts_socratic_option():

@@ -361,14 +361,68 @@ def test_staggered_did_uses_not_yet_treated_controls_when_all_units_adopt():
         item["cohort"] == 1 and item["period"] == 4 and item["n_controls"] == 0
         for item in e.diagnostics["unsupported_group_time_cells"]
     )
-    assert any(
-        item["cohort"] == 2 and item["period"] == 0 and item["n_controls"] == 80
-        for item in e.diagnostics["group_time"]
+    pre_cell = next(
+        item for item in e.diagnostics["group_time"] if item["cohort"] == 2 and item["period"] == 0
     )
+    assert pre_cell["n_controls"] == 80
+    assert pre_cell["att"] == pytest.approx(0.0)
     assert any(
         item["cohort"] == 4 and item["period"] == 0 and item["n_controls"] == 0
         for item in e.diagnostics["unsupported_group_time_cells"]
     )
+
+
+def test_staggered_did_uses_natural_order_for_string_period_labels():
+    df = _all_treated_staggered_panel()
+    expected = E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+    period_labels = {0: "p0", 1: "p1", 2: "p2", 3: "p10", 4: "p11", 5: "p12"}
+    df["p"] = df["p"].map(period_labels)
+
+    actual = E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+
+    assert actual.estimate == pytest.approx(expected.estimate)
+    assert actual.diagnostics["cohorts"][0]["cohort"] == "p1"
+
+
+def test_staggered_did_rejects_missing_period_labels():
+    df = _all_treated_staggered_panel()
+    df.loc[df.index[0], "p"] = np.nan
+
+    with pytest.raises(ValueError, match="time periods must not contain missing values"):
+        E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+
+
+def test_staggered_did_rejects_treatment_in_first_period():
+    df = _all_treated_staggered_panel()
+    df.loc[df.g == 1, "d"] = 1
+
+    with pytest.raises(ValueError, match="first period have no pre-treatment period"):
+        E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+
+
+def test_staggered_did_records_cohort_treated_in_last_period_without_post_support():
+    df = _all_treated_staggered_panel()
+    late_cohort = df.g == 4
+    old_treatment_effect = (df.loc[late_cohort, "p"] >= 4) * (
+        2.0 + 4 + 0.7 * (df.loc[late_cohort, "p"] - 4)
+    )
+    new_treatment_effect = (df.loc[late_cohort, "p"] >= 5) * (
+        2.0 + 5 + 0.7 * (df.loc[late_cohort, "p"] - 5)
+    )
+    df.loc[late_cohort, "y"] += new_treatment_effect - old_treatment_effect
+    df.loc[df.g == 4, "d"] = (df.loc[df.g == 4, "p"] == 5).astype(int)
+
+    result = E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+
+    assert 5 in result.diagnostics["cohorts_without_supported_post_periods"]
+    assert any(
+        item["cohort"] == 5 and item["period"] == 5 and item["post"]
+        for item in result.diagnostics["unsupported_group_time_cells"]
+    )
+    supported = [(g, t) for g in range(1, 4) for t in range(g, 5)]
+    expected = np.mean([2.0 + g + 0.7 * (t - g) for g, t in supported])
+    assert result.estimate == pytest.approx(expected)
+    assert result.diagnostics["n_supported_post_cells"] == len(supported)
 
 
 def test_staggered_did_not_yet_treated_requires_supported_post_cell():

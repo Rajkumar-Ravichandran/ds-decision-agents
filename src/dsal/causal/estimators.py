@@ -1183,6 +1183,8 @@ def staggered_did(
     The overall estimate averages supported post-treatment cells by cohort size. With
     ``comparison_group="not_yet_treated"``, periods without at least two untreated controls
     are omitted. The reported estimand then covers supported treated unit-periods only.
+    Each treatment cohort and the never-treated control cohort must contain at least two units
+    so the cohort-level influence variance can be estimated.
     Standard errors use unit-level influence contributions and account for repeated use of
     units across cells. Units are independent and cohort sizes are treated as fixed.
     """
@@ -1194,30 +1196,31 @@ def staggered_did(
     for c in (unit, time):
         if c not in df.columns:
             raise KeyError(f"Unknown column: {c}")
+    ordered_periods = _ordered_periods(df[time])
     d = _binary(df, treatment)
     y = _numeric(df, [outcome])[outcome].to_numpy()
     long = pd.DataFrame({"u": df[unit].to_numpy(), "p": df[time].to_numpy(), "y": y, "d": d})
     if long.duplicated(["u", "p"]).any():
         raise ValueError("Each unit must appear once per period")
-    wide_y = long.pivot(index="u", columns="p", values="y").sort_index(axis=1)
+    wide_y = long.pivot(index="u", columns="p", values="y").reindex(columns=ordered_periods)
     if wide_y.isna().any().any():
         raise ValueError("staggered_did needs a balanced panel: every unit in every period")
-    D = long.pivot(index="u", columns="p", values="d").sort_index(axis=1).to_numpy()
+    D = long.pivot(index="u", columns="p", values="d").reindex(columns=ordered_periods).to_numpy()
     Y = wide_y.to_numpy()
-    periods = [_py(p) for p in wide_y.columns]
+    periods = [_py(p) for p in ordered_periods]
     if (np.diff(D, axis=1) < 0).any():
         raise ValueError("Treatment must stay on once it starts")
     ever = D.max(axis=1) == 1
     first_idx = np.where(ever, D.argmax(axis=1), -1)
     never = ~ever
     n_never = int(never.sum())
+    cohorts = sorted({int(g) for g in first_idx[ever]})
     if comparison_group == "never_treated" and n_never < 2:
         raise ValueError("Need at least two never-treated units as the comparison group")
     if comparison_group == "not_yet_treated" and n_never == 1:
         raise ValueError(
             "Not-yet-treated inference needs at least two units in every comparison cohort"
         )
-    cohorts = sorted({int(g) for g in first_idx[ever]})
     if cohorts[0] == 0:
         raise ValueError("Units treated in the first period have no pre-treatment period")
     sizes = {g: int((first_idx == g).sum()) for g in cohorts}

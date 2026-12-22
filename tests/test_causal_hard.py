@@ -318,6 +318,105 @@ def test_staggered_did_input_errors():
         E.staggered_did(df.drop(index=3), "u", "p", "d", "y")
 
 
+def _all_treated_staggered_panel(seed=0, units_per_cohort=40, noise=0.0):
+    rng = np.random.default_rng(seed)
+    cohorts = np.repeat(np.arange(1, 5), units_per_cohort)
+    unit_effect = rng.normal(0, 3, len(cohorts))
+    rows = []
+    for unit, cohort in enumerate(cohorts):
+        for period in range(6):
+            treated = int(period >= cohort)
+            effect = treated * (2.0 + cohort + 0.7 * (period - cohort))
+            rows.append(
+                {
+                    "u": unit,
+                    "p": period,
+                    "d": treated,
+                    "y": unit_effect[unit] + 0.4 * period + effect + rng.normal(0, noise),
+                    "g": cohort,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_staggered_did_uses_not_yet_treated_controls_when_all_units_adopt():
+    df = _all_treated_staggered_panel()
+    e = E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+
+    supported = [(g, t) for g in range(1, 5) for t in range(g, 6) if 4 > t]
+    expected = np.mean([2.0 + g + 0.7 * (t - g) for g, t in supported])
+    assert e.estimate == pytest.approx(expected)
+    assert e.diagnostics["comparison_group"] == "not_yet_treated"
+    assert e.diagnostics["n_supported_post_cells"] == len(supported)
+    assert e.diagnostics["n_treated_unit_periods_supported"] == len(supported) * 40
+    assert e.diagnostics["cohorts_without_supported_post_periods"] == [4]
+    cell = next(
+        item
+        for item in e.diagnostics["group_time"]
+        if item["cohort"] == 1 and item["period"] == 3 and item["post"]
+    )
+    assert cell["att"] == pytest.approx(2.0 + 1 + 0.7 * (3 - 1))
+    assert cell["n_controls"] == 40
+    assert any(
+        item["cohort"] == 1 and item["period"] == 4 and item["n_controls"] == 0
+        for item in e.diagnostics["unsupported_group_time_cells"]
+    )
+    assert any(
+        item["cohort"] == 2 and item["period"] == 0 and item["n_controls"] == 80
+        for item in e.diagnostics["group_time"]
+    )
+    assert any(
+        item["cohort"] == 4 and item["period"] == 0 and item["n_controls"] == 0
+        for item in e.diagnostics["unsupported_group_time_cells"]
+    )
+
+
+def test_staggered_did_not_yet_treated_requires_supported_post_cell():
+    df = _all_treated_staggered_panel().query("g == 1").copy()
+    with pytest.raises(ValueError, match="No supported post-treatment cells"):
+        E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+
+
+def test_staggered_did_rejects_unknown_comparison_group():
+    df, _ = _staggered_panel()
+    with pytest.raises(ValueError, match="comparison_group"):
+        E.staggered_did(df, "u", "p", "d", "y", comparison_group="already_treated")
+    with pytest.raises(ValueError, match="comparison_group"):
+        E.staggered_did(df, "u", "p", "d", "y", comparison_group=[])
+
+
+def test_staggered_did_not_yet_treated_requires_two_never_treated_units():
+    df = _all_treated_staggered_panel()
+    df.loc[df.u == 0, "d"] = 0
+    with pytest.raises(ValueError, match="at least two units in every comparison cohort"):
+        E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+
+
+def test_staggered_did_agent_records_selected_comparison_group():
+    scenario = make_scenario("staggered_adoption", 0)
+    tools = CausalTools(scenario)
+    result = json.loads(tools.staggered_did("not_yet_treated"))
+    assert result["diagnostics"]["comparison_group"] == "not_yet_treated"
+    assert tools.results[0]["comparison_group"] == "not_yet_treated"
+
+
+def test_staggered_did_not_yet_treated_interval_is_calibrated():
+    supported = [(g, t) for g in range(1, 4) for t in range(g, 4)]
+    truth = np.mean([2.0 + g + 0.7 * (t - g) for g, t in supported])
+    covered = []
+    z_scores = []
+    for seed in range(40):
+        df = _all_treated_staggered_panel(seed, units_per_cohort=70, noise=3.0)
+        slope_rng = np.random.default_rng(seed + 10_000)
+        slopes = slope_rng.normal(0, 0.5, df["u"].nunique())
+        df["y"] += df["u"].map(dict(enumerate(slopes))) * df["p"]
+        result = E.staggered_did(df, "u", "p", "d", "y", comparison_group="not_yet_treated")
+        covered.append(_covers(result, truth))
+        z_scores.append((result.estimate - truth) / result.se)
+    assert np.mean(covered) >= 0.85
+    assert abs(np.mean(z_scores)) < 0.4
+
+
 def _two_instruments(seed=0, n=6000, direct=0.0):
     rng = np.random.default_rng(seed)
     u, x = rng.normal(size=(2, n))
@@ -492,7 +591,8 @@ def test_oracle_scores_every_hard_scenario_correct(hard):
 
 def test_hard_tools_and_conclude_schema(hard):
     sc = hard[0]
-    names = [t.name for t in CausalTools(sc).tools()]
+    tools = CausalTools(sc).tools()
+    names = [t.name for t in tools]
     std = [t.name for t in CausalTools(make_scenario("randomized", 0)).tools()]
     assert names == [
         *std,
@@ -506,6 +606,11 @@ def test_hard_tools_and_conclude_schema(hard):
     assert "staggered_did" in props["strategy"]["enum"] and "estimand" in props
     assert "aipw" in props["strategy"]["enum"]
     assert "estimand" not in conclude_tool().parameters["properties"]
+    staggered_tool = next(tool for tool in tools if tool.name == "staggered_did")
+    assert staggered_tool.parameters["properties"]["comparison_group"]["enum"] == [
+        "never_treated",
+        "not_yet_treated",
+    ]
     assert "candidate_covariates" in json.loads(CausalTools(sc).describe_data())
     assert system_prompt(sc) != SYSTEM
 

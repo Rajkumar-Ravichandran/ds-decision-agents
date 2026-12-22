@@ -95,9 +95,10 @@ accept exclude_periods. A restriction changes what is estimated: when your estim
 subgroup, set estimand to ATE_subgroup or ATT_subgroup and name the subgroup in your reasoning. \
 Restrict only when the effect for that subgroup answers the question, and drop periods only for a \
 reason you can state from the description.
-- staggered_did: panel data where units start treatment in different periods. It compares each \
-adoption cohort with never-treated units (group-time DiD) and averages over treated unit-periods. \
-On such data did_estimate returns the two-way fixed-effects coefficient.
+- staggered_did: panel data where units start treatment in different periods. It supports \
+never-treated or not-yet-treated comparison units. Not-yet-treated estimates cover only treated \
+unit-periods with at least two untreated controls. On such data did_estimate returns the \
+two-way fixed-effects coefficient.
 - instrument_diagnostics compares candidate instruments: first stage, balance on observed \
 covariates, each instrument's own estimate, and an over-identification test. A strong first stage \
 does not make an instrument valid: it must also be as good as randomly assigned (possibly given \
@@ -464,10 +465,12 @@ class CausalTools:
         out = est.instrument_diagnostics(self.sc.data, self.t, self.y, zs, covs, check)
         return self._record("instrument_diagnostics", out)
 
-    def staggered_did(self) -> str:
+    def staggered_did(self, comparison_group: str = "never_treated") -> str:
         unit, time = self._panel()
-        e = est.staggered_did(self.sc.data, unit, time, self.t, self.y)
-        return self._estimate("staggered_did", e, [])
+        e = est.staggered_did(
+            self.sc.data, unit, time, self.t, self.y, comparison_group=comparison_group
+        )
+        return self._estimate("staggered_did", e, [], comparison_group=comparison_group)
 
     def overlap_by_group(self, by: str = "", covariates: Any = None) -> str:
         covs = self._covariates(covariates)
@@ -577,10 +580,19 @@ class CausalTools:
             ),
             Tool(
                 "staggered_did",
-                "Group-time difference-in-differences for staggered adoption: each adoption "
-                "cohort against never-treated units, by cohort, event time and overall "
-                "(averaged over treated unit-periods).",
-                empty,
+                "Group-time difference-in-differences for staggered adoption. Omit the optional "
+                "comparison_group argument to use never-treated controls. The not-yet-treated "
+                "option reports an average over supported treated unit-periods only.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "comparison_group": {
+                            "type": "string",
+                            "enum": ["never_treated", "not_yet_treated"],
+                            "description": "Optional. Defaults to never_treated. Use not_yet_treated to compare with units that remain untreated in each period.",
+                        }
+                    },
+                },
                 self.staggered_did,
             ),
             Tool(

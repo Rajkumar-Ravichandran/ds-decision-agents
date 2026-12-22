@@ -144,7 +144,7 @@ failures, which understates the agent on mix shift.
 | conditional_instrument | Invitation randomized 80/20 within spend tier | 2SLS conditioning on the tier (`missing_confounder` otherwise) |
 | pretrend_last_period | Treated units depart from the comparison group only in the last pre-period | Drop that period if the story explains it (a partial shutdown), otherwise abstain |
 | pretrend_subgroup | One market type has its own trend | DiD on the market type with parallel pre-trends, `estimand=ATT_subgroup` |
-| staggered_adoption | Three waves, effects that build over time; two-way fixed effects is biased low | `staggered_did` (group-time DiD vs never-treated) |
+| staggered_adoption | Three waves, effects that build over time; two-way fixed effects is biased low | `staggered_did` (group-time DiD with never-treated or not-yet-treated controls) |
 | overlap_failure | Almost every enterprise account is treated | Restrict to non-enterprise (`ATE_subgroup`) when the decision is about them; abstain when the question needs everyone |
 | mediator_trap | Team asks to control for post-launch usage; question is the total effect | Do not adjust for usage |
 

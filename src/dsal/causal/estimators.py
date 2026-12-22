@@ -1169,15 +1169,28 @@ def instrument_diagnostics(
     return _round(out)
 
 
-def staggered_did(df: pd.DataFrame, unit: str, time: str, treatment: str, outcome: str) -> Estimate:
-    """Callaway-Sant'Anna style group-time DiD with never-treated units as the comparison group.
+def staggered_did(
+    df: pd.DataFrame,
+    unit: str,
+    time: str,
+    treatment: str,
+    outcome: str,
+    comparison_group: str = "never_treated",
+) -> Estimate:
+    """Estimate group-time effects with never-treated or not-yet-treated controls.
 
-    ATT(g, t) is the change in outcome from the period just before cohort g starts to period t,
-    in cohort g minus in never-treated units. Cells with t before g are placebo checks. The
-    overall ATT averages post-treatment cells weighted by cohort size, which in a balanced panel
-    is the mean effect over treated unit-periods. SEs treat units as independent and cohort
-    sizes as fixed.
+    Each cohort-period contrast uses the cohort's last pre-treatment period as its baseline.
+    The overall estimate averages supported post-treatment cells by cohort size. With
+    ``comparison_group="not_yet_treated"``, periods without at least two untreated controls
+    are omitted. The reported estimand then covers supported treated unit-periods only.
+    Standard errors use unit-level influence contributions and account for repeated use of
+    units across cells. Units are independent and cohort sizes are treated as fixed.
     """
+    if not isinstance(comparison_group, str) or comparison_group not in {
+        "never_treated",
+        "not_yet_treated",
+    }:
+        raise ValueError("comparison_group must be 'never_treated' or 'not_yet_treated'")
     for c in (unit, time):
         if c not in df.columns:
             raise KeyError(f"Unknown column: {c}")
@@ -1197,65 +1210,126 @@ def staggered_did(df: pd.DataFrame, unit: str, time: str, treatment: str, outcom
     ever = D.max(axis=1) == 1
     first_idx = np.where(ever, D.argmax(axis=1), -1)
     never = ~ever
-    n_c = int(never.sum())
-    if n_c < 2:
+    n_never = int(never.sum())
+    if comparison_group == "never_treated" and n_never < 2:
         raise ValueError("Need at least two never-treated units as the comparison group")
+    if comparison_group == "not_yet_treated" and n_never == 1:
+        raise ValueError(
+            "Not-yet-treated inference needs at least two units in every comparison cohort"
+        )
     cohorts = sorted({int(g) for g in first_idx[ever]})
     if cohorts[0] == 0:
         raise ValueError("Units treated in the first period have no pre-treatment period")
     sizes = {g: int((first_idx == g).sum()) for g in cohorts}
     if min(sizes.values()) < 2:
         raise ValueError("Every cohort needs at least two units")
-    diffs = {
-        g: (Y[first_idx == g] - Y[first_idx == g][:, [g - 1]], Y[never] - Y[never][:, [g - 1]])
-        for g in cohorts
-    }
     n_t = Y.shape[1]
 
+    cells: dict[tuple[int, int], tuple[np.ndarray, np.ndarray, float, float]] = {}
+    unsupported: list[dict[str, Any]] = []
+    group_time: list[dict[str, Any]] = []
+    for g in cohorts:
+        treated = first_idx == g
+        for t in range(n_t):
+            if t == g - 1:
+                continue
+            if comparison_group == "never_treated":
+                control = never
+            elif t >= g:
+                control = never | (first_idx > t)
+            else:
+                # Keep controls untreated through g - 1 and exclude the cohort under test.
+                control = never | (first_idx > g)
+            n_control = int(control.sum())
+            if n_control < 2:
+                unsupported.append(
+                    {
+                        "cohort": periods[g],
+                        "period": periods[t],
+                        "post": bool(t >= g),
+                        "n_controls": n_control,
+                    }
+                )
+                continue
+            treated_change = Y[treated, t] - Y[treated, g - 1]
+            control_change = Y[control, t] - Y[control, g - 1]
+            cells[(g, t)] = (
+                treated,
+                control,
+                float(treated_change.mean()),
+                float(control_change.mean()),
+            )
+
     def aggregate(weights: dict[tuple[int, int], float]) -> tuple[float, float]:
-        control = np.zeros(n_c)
-        est, var = 0.0, 0.0
-        for g in cohorts:
-            dg, dc = diffs[g]
-            b = sum((w * dg[:, t] for (gg, t), w in weights.items() if gg == g), np.zeros(len(dg)))
-            control += sum((w * dc[:, t] for (gg, t), w in weights.items() if gg == g), 0.0)
-            if any(gg == g for gg, _ in weights):
-                est += float(b.mean())
-                var += float(b.var(ddof=1)) / len(b)
-        est -= float(control.mean())
-        var += float(control.var(ddof=1)) / n_c
-        return est, float(np.sqrt(var))
+        estimate = 0.0
+        influence = np.zeros(len(Y), dtype=float)
+        for (g, t), weight in weights.items():
+            treated, control, treated_mean, control_mean = cells[(g, t)]
+            treated_change = Y[treated, t] - Y[treated, g - 1]
+            control_change = Y[control, t] - Y[control, g - 1]
+            estimate += weight * (treated_mean - control_mean)
+            influence[treated] += weight * (treated_change - treated_mean) / int(treated.sum())
+            influence[control] -= weight * (control_change - control_mean) / int(control.sum())
+
+        variance = 0.0
+        group_ids = [first_idx == g for g in cohorts]
+        if n_never:
+            group_ids.append(never)
+        for group in group_ids:
+            count = int(group.sum())
+            if count < 2 or not np.any(influence[group]):
+                continue
+            variance += count * float(np.var(influence[group], ddof=1))
+        return estimate, float(np.sqrt(variance))
 
     def cell(est_se: tuple[float, float], **keys: Any) -> dict[str, Any]:
         e, s = est_se
         lo, hi = _interval(e, s)
         return {**keys, "att": e, "se": s, "ci_low": lo, "ci_high": hi}
 
-    group_time = [
-        cell(aggregate({(g, t): 1.0}), cohort=periods[g], period=periods[t], post=bool(t >= g))
-        for g in cohorts
-        for t in range(n_t)
-        if t != g - 1
-    ]
-    post_cells = [(g, t) for g in cohorts for t in range(g, n_t)]
+    for (g, t), (_, control, _, _) in cells.items():
+        result = cell(
+            aggregate({(g, t): 1.0}),
+            cohort=periods[g],
+            period=periods[t],
+            post=bool(t >= g),
+            n_controls=int(control.sum()),
+        )
+        group_time.append(result)
+
+    post_cells = [(g, t) for g, t in cells if t >= g]
+    if not post_cells:
+        raise ValueError("No supported post-treatment cells have at least two comparison units")
     total = sum(sizes[g] for g, _ in post_cells)
     est, se = aggregate({(g, t): sizes[g] / total for g, t in post_cells})
     lo, hi = _interval(est, se)
     event_time = []
-    for e in sorted({t - g for g in cohorts for t in range(n_t) if t != g - 1}):
-        cells = [(g, g + e) for g in cohorts if 0 <= g + e < n_t and e != -1]
-        mass = sum(sizes[g] for g, _ in cells)
-        event_time.append(cell(aggregate({c: sizes[c[0]] / mass for c in cells}), event_time=e))
-    cohort_att = []
-    for g in cohorts:
-        cells = [(g, t) for t in range(g, n_t)]
-        cohort_att.append(
-            cell(
-                aggregate({c: 1 / len(cells) for c in cells}),
-                cohort=periods[g],
-                n_units=sizes[g],
+    for event in sorted({t - g for g, t in cells if t != g - 1}):
+        event_cells = [(g, g + event) for g in cohorts if (g, g + event) in cells]
+        mass = sum(sizes[g] for g, _ in event_cells)
+        if mass:
+            event_time.append(
+                cell(
+                    aggregate({c: sizes[c[0]] / mass for c in event_cells}),
+                    event_time=event,
+                    n_supported_cells=len(event_cells),
+                )
             )
-        )
+    cohort_att = []
+    cohorts_without_post_support = []
+    for g in cohorts:
+        cohort_cells = [(g, t) for t in range(g, n_t) if (g, t) in cells]
+        if not cohort_cells:
+            cohorts_without_post_support.append(periods[g])
+        else:
+            cohort_att.append(
+                cell(
+                    aggregate({c: 1 / len(cohort_cells) for c in cohort_cells}),
+                    cohort=periods[g],
+                    n_units=sizes[g],
+                    n_supported_periods=len(cohort_cells),
+                )
+            )
     return Estimate(
         "staggered_did",
         est,
@@ -1264,9 +1338,13 @@ def staggered_did(df: pd.DataFrame, unit: str, time: str, treatment: str, outcom
         hi,
         len(y),
         {
-            "comparison_group": "never_treated",
+            "comparison_group": comparison_group,
             "n_units": int(len(Y)),
-            "n_never_treated": n_c,
+            "n_never_treated": n_never,
+            "n_supported_post_cells": len(post_cells),
+            "n_treated_unit_periods_supported": total,
+            "unsupported_group_time_cells": unsupported,
+            "cohorts_without_supported_post_periods": cohorts_without_post_support,
             "cohorts": cohort_att,
             "event_time": event_time,
             "group_time": group_time,

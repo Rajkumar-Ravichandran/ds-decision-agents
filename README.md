@@ -117,6 +117,13 @@ timing only in the data dictionary, and add tools (`instrument_diagnostics`, `st
 schemas are unchanged, and a test pins a hash of them. Baselines on the hard tier: `adjust_all` 5.0% (2/40),
 `design_rules` 10.0% (4/40); running the intended approach through the tools scores 40/40.
 
+For staggered rollouts where every unit eventually receives treatment, call
+`staggered_did(comparison_group="not_yet_treated")`. Each group-time cell uses units that remain
+untreated in that period. The result covers supported treated unit-periods only. It reports cells
+without enough controls and uses unit-level standard errors that account for control reuse. Use
+the default `never_treated` option when never-treated controls are available and the full treated
+period range is required.
+
 The hard tier also includes a local partial-R² sensitivity tool for linear OLS estimates. It reports
 the equal-strength omitted-confounder thresholds that would reduce an estimate to zero or remove
 statistical significance, with observed-covariate benchmarks. It uses classical OLS standard errors

@@ -64,4 +64,5 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "mlflow-discover-import" in text
     assert "laminar-discover-import" in text
     assert "helicone-discover-import" in text
+    assert "autoevals-discover-import" in text
     assert "cyberplayground-discover-import" in text

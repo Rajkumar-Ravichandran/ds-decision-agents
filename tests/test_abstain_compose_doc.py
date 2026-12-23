@@ -12,3 +12,4 @@ def test_abstain_compose_doc_hub_manifest() -> None:
     assert "ds-abstain-portable" in text
     assert "summary-sketch.json" in text
     assert "portfolio_goal_verify.sh" in text
+    assert "compose_abstain_discover_stack.py" in text

@@ -17,3 +17,5 @@ def test_trace_discover_compose_mentions_resolvelab() -> None:
     assert "TRACELY_DISCOVER" in text
     assert "evalview-discover-import" in text
     assert "EVALVIEW" in text
+    assert "DISCOVER_COMPOSE_CATALOG" in text
+    assert "DISCOVER_SHIP_COMPOSE" in text

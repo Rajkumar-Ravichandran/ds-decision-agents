@@ -35,5 +35,5 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "DISCOVER_SHIP_MANIFEST_INDEX" in text
     assert "ds-abstain-portable" in text
     assert "portfolio_goal_verify.sh" in text
-    assert "**50** sketch manifest" in text
+    assert "**52** sketch manifest" in text
     assert "aicgseceval-discover-import" in text

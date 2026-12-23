@@ -78,3 +78,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "agenta-discover-import" in text
     assert "evidently-discover-import" in text
     assert "openai-evals-discover-import" in text
+    assert "lm-eval-harness-discover-import" in text

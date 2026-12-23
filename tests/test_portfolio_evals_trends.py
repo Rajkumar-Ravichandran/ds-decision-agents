@@ -16,7 +16,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "aec-discover-import" in text
     assert "teb-discover-import" in text
     assert "EVALVIEW_DISCOVER_COMPOSE" in text
-    assert "**24** trend" in text
+    assert "**25** trend" in text
     assert "waza-discover-import" in text
     assert "kitaru-discover-import" in text
     assert "vercel-agent-eval-discover-import" in text

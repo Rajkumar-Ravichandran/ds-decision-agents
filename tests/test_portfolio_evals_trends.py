@@ -66,4 +66,5 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "helicone-discover-import" in text
     assert "autoevals-discover-import" in text
     assert "langsmith-discover-import" in text
+    assert "ragas-discover-import" in text
     assert "cyberplayground-discover-import" in text

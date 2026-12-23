@@ -1,0 +1,17 @@
+"""PORTFOLIO_EVALS links recent discover trend integrations."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DOC = ROOT / "docs" / "PORTFOLIO_EVALS.md"
+
+
+def test_portfolio_evals_discover_trend_crosswalk() -> None:
+    text = DOC.read_text(encoding="utf-8")
+    assert "RESOLVELAB" in text or "resolvelab-discover-import" in text
+    assert "tracely-discover-import" in text
+    assert "evalview-discover-import" in text
+    assert "EVALVIEW_DISCOVER_COMPOSE" in text
+    assert "TRACE_DISCOVER_COMPOSE" in text

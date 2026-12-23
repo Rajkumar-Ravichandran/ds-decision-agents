@@ -20,3 +20,5 @@ def test_trace_discover_compose_mentions_resolvelab() -> None:
     assert "DISCOVER_COMPOSE_CATALOG" in text
     assert "DISCOVER_SHIP_COMPOSE" in text
     assert "portfolio_goal_verify.sh" in text
+    assert "tracerecheck-discover-import" in text
+    assert "**29** sketch" in text

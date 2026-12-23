@@ -13,7 +13,11 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "RESOLVELAB" in text or "resolvelab-discover-import" in text
     assert "tracely-discover-import" in text
     assert "evalview-discover-import" in text
+    assert "aec-discover-import" in text
+    assert "teb-discover-import" in text
     assert "EVALVIEW_DISCOVER_COMPOSE" in text
+    assert "**21** trend" in text
+    assert "****31**" not in text
     assert "TRACE_DISCOVER_COMPOSE" in text
     assert "DISCOVER_COMPOSE_CATALOG" in text
     assert "**4** portfolio" in text

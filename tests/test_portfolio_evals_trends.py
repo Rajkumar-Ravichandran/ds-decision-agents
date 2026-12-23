@@ -72,4 +72,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "openllmetry-discover-import" in text
     assert "weave-discover-import" in text
     assert "litellm-discover-import" in text
-    assert "cyberplayground-discover-import" in text
+    assert "cyberplayground-discover-import" in text    assert "garak-discover-import" in text

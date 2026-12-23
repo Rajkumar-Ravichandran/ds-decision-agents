@@ -13,3 +13,5 @@ def test_trace_discover_compose_mentions_resolvelab() -> None:
     assert "resolvelab-discover-import" in text
     assert "false_success" in text
     assert "RESOLVELAB_DISCOVER" in text
+    assert "tracely-discover-import" in text
+    assert "TRACELY_DISCOVER" in text

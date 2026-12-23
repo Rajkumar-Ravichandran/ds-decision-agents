@@ -17,7 +17,8 @@ When an agent influences **ship / hold / abstain**, decision simulators here sup
 11. **FrontierHarness configs** — Portable task summaries → `frontier-harness-discover-import` ([`FRONTIER_HARNESS.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/FRONTIER_HARNESS.md)).
 12. **SanityHarness weighted eval** — Portable `summary.json` → `sanityharness-discover-import` ([`SANITYHARNESS.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/SANITYHARNESS.md)); integrity violations are high-confidence discover rows.
 13. **Verdict QA rollups** — Portable open-finding summary → `verdict-discover-import` ([`VERDICT.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/VERDICT.md)); pairs SWE pytest/a11y gates before ship decisions.
-14. **Discover drafts** — RELAI-shaped audits feed human discover → freeze → pin ([`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md)).
+14. **Tool-desk side effects** — ResolveLab portable episode grades → `resolvelab-discover-import` ([`RESOLVELAB_DISCOVER.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/RESOLVELAB_DISCOVER.md)); `failure_category=false_success` rows pair causal **abstain** rollups (step 1) before trusting agent claims.
+15. **Discover drafts** — RELAI-shaped audits feed human discover → freeze → pin ([`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md)).
 
 Full import list: TraceBench [`PORTFOLIO_EVALS.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_EVALS.md).
 

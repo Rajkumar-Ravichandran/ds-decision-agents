@@ -16,4 +16,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "EVALVIEW_DISCOVER_COMPOSE" in text
     assert "TRACE_DISCOVER_COMPOSE" in text
     assert "DISCOVER_COMPOSE_CATALOG" in text
-    assert "**2** portfolio" in text
+    assert "**4** portfolio" in text
+    assert "DISCOVER_SHIP_MANIFEST_INDEX" in text
+    assert "ds-abstain-portable" in text
+    assert "portfolio_goal_verify.sh" in text

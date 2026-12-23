@@ -75,3 +75,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "cyberplayground-discover-import" in text    assert "garak-discover-import" in text
     assert "portkey-discover-import" in text
     assert "agenta-discover-import" in text
+    assert "evidently-discover-import" in text

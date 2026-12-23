@@ -19,7 +19,8 @@ When an agent influences **ship / hold / abstain**, decision simulators here sup
 13. **Verdict QA rollups** — Portable open-finding summary → `verdict-discover-import` ([`VERDICT.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/VERDICT.md)); pairs SWE pytest/a11y gates before ship decisions.
 14. **Tool-desk side effects** — ResolveLab portable episode grades → `resolvelab-discover-import` ([`RESOLVELAB_DISCOVER.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/RESOLVELAB_DISCOVER.md)); `failure_category=false_success` rows pair causal **abstain** rollups (step 1) before trusting agent claims.
 15. **CI regression gate manifests** — Tracely portable `/api/gate` JSON → `tracely-discover-import` ([`TRACELY_DISCOVER.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/TRACELY_DISCOVER.md)); promoted-case **FAIL** rows pair **verdict** / harness-eval gates before merge.
-16. **Discover drafts** — RELAI-shaped audits feed human discover → freeze → pin ([`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md)).
+16. **Golden diff eval cases** — EvalView portable diff rows → `evalview-discover-import` ([`EVALVIEW.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/EVALVIEW.md)); `TOOLS_CHANGED` / **REGRESSION** findings pair chart **abstain** and context gates before trusting UI or analytics claims.
+17. **Discover drafts** — RELAI-shaped audits feed human discover → freeze → pin ([`PORTFOLIO_RELAI_STACK`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_RELAI_STACK.md)).
 
 Full import list: TraceBench [`PORTFOLIO_EVALS.md`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/PORTFOLIO_EVALS.md).
 

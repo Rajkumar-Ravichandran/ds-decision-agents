@@ -14,6 +14,18 @@ python3 eval/build_abstain_discover_summary.py \
 tracebench abstain-discover-import /tmp/abstain-portable.json --json-out /tmp/abstain-discover.json
 ```
 
+### End-to-end compose (TraceBench sibling)
+
+```bash
+python eval/compose_abstain_discover_stack.py \
+  --rows examples/abstain/case-rows-sketch.json \
+  --run-id ds-abstain-sketch \
+  --out-dir output/abstain-compose \
+  --tracebench-import
+```
+
+Checked-in sketch has one false success → **hold** on [`discover-ship-gate`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/DISCOVER_SHIP_COMPOSE.md). CI: [`.github/workflows/ds-abstain-discover-compose.yml`](../../.github/workflows/ds-abstain-discover-compose.yml).
+
 ## Offline abstain gate report
 
 From causal evaluation rows (`abstained`, `should_abstain` booleans per scenario):

@@ -1,0 +1,50 @@
+name: DS abstain discover compose
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "eval/build_abstain_discover_summary.py"
+      - "eval/compose_abstain_discover_stack.py"
+      - "examples/abstain/**"
+      - "tests/test_*abstain*"
+      - ".github/workflows/ds-abstain-discover-compose.yml"
+  pull_request:
+    paths:
+      - "eval/build_abstain_discover_summary.py"
+      - "eval/compose_abstain_discover_stack.py"
+      - "examples/abstain/**"
+      - "tests/test_*abstain*"
+      - ".github/workflows/ds-abstain-discover-compose.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  abstain-compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Rajkumar-Ravichandran/TraceBench
+          path: TraceBench
+          sparse-checkout: |
+            src/tracebench
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Abstain sketch → discover → ship gate
+        env:
+          TRACEBENCH_ROOT: ${{ github.workspace }}/TraceBench
+        run: |
+          python eval/compose_abstain_discover_stack.py \
+            --rows examples/abstain/case-rows-sketch.json \
+            --run-id "ci-${{ github.sha }}" \
+            --out-dir output/abstain-compose \
+            --tracebench-import
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ds-abstain-compose
+          path: output/abstain-compose/

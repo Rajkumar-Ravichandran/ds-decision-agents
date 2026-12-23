@@ -82,3 +82,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "evalscope-discover-import" in text
     assert "routellm-discover-import" in text
     assert "ragaai-catalyst-discover-import" in text
+    assert "agno-discover-import" in text

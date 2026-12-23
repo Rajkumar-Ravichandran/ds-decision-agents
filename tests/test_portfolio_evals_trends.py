@@ -16,7 +16,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "aec-discover-import" in text
     assert "teb-discover-import" in text
     assert "EVALVIEW_DISCOVER_COMPOSE" in text
-    assert "**31** trend" in text
+    assert "**32** trend" in text
     assert "parsebench-discover-import" in text
     assert "strands-eval-discover-import" in text
     assert "roller-bench-discover-import" in text
@@ -24,6 +24,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "waku-gate-discover-import" in text
     assert "hindsight-session-discover-import" in text
     assert "safelabs-eval-discover-import" in text
+    assert "clawprobench-discover-import" in text
     assert "waza-discover-import" in text
     assert "kitaru-discover-import" in text
     assert "vercel-agent-eval-discover-import" in text
@@ -34,4 +35,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "DISCOVER_SHIP_MANIFEST_INDEX" in text
     assert "ds-abstain-portable" in text
     assert "portfolio_goal_verify.sh" in text
-    assert "**41** sketch manifest" in text
+    assert "**42** sketch manifest" in text

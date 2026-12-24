@@ -87,3 +87,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "smolagents-discover-import" in text
     assert "browser-use-discover-import" in text
     assert "crewai-discover-import" in text
+    assert "langgraph-discover-import" in text

@@ -88,3 +88,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "browser-use-discover-import" in text
     assert "crewai-discover-import" in text
     assert "langgraph-discover-import" in text
+    assert "autogen-discover-import" in text

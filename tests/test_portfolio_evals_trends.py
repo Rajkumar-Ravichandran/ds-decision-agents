@@ -35,7 +35,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "DISCOVER_SHIP_MANIFEST_INDEX" in text
     assert "ds-abstain-portable" in text
     assert "portfolio_goal_verify.sh" in text
-    assert "**109** sketch manifest" in text
+    assert "**111** sketch manifest" in text
     assert "aicgseceval-discover-import" in text
     assert "skillsbench-discover-import" in text
     assert "nemogym-discover-import" in text
@@ -96,3 +96,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "mirascope-discover-import" in text
     assert "outlines-discover-import" in text
     assert "guardrails-discover-import" in text
+    assert "baml-discover-import" in text

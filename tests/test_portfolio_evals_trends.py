@@ -98,3 +98,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "guardrails-discover-import" in text
     assert "baml-discover-import" in text
     assert "marvin-discover-import" in text
+    assert "sglang-discover-import" in text

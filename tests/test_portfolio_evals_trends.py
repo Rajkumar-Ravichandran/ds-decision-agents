@@ -118,4 +118,5 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "llama-cpp-discover-import" in text
     assert "ollama-discover-import" in text
     assert "jina-reader-discover-import" in text
+    assert "scrapegraph-discover-import" in text
     assert "guidance-discover-import" in text

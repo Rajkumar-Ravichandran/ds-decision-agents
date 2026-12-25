@@ -118,6 +118,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "agentops-discover-import" in text
     assert "runpod-discover-import" in text
     assert "northflank-discover-import" in text
+    assert "blaxel-discover-import" in text
     assert "llm-graph-builder-discover-import" in text
     assert "rag-anything-discover-import" in text
     assert "dspy-discover-import" in text

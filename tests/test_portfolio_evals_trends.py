@@ -93,6 +93,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "llamaparse-discover-import" in text
     assert "pathway-discover-import" in text
     assert "docling-discover-import" in text
+    assert "mineru-discover-import" in text
     assert "dspy-discover-import" in text
     assert "instructor-discover-import" in text
     assert "semantic-kernel-discover-import" in text

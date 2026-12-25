@@ -101,4 +101,5 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "sglang-discover-import" in text
     assert "vllm-discover-import" in text
     assert "lmdeploy-discover-import" in text
+    assert "haystack-discover-import" in text
     assert "guidance-discover-import" in text

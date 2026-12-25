@@ -99,6 +99,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "olmocr-discover-import" in text
     assert "paddleocr-discover-import" in text
     assert "nougat-discover-import" in text
+    assert "deepseek-ocr-discover-import" in text
     assert "llm-graph-builder-discover-import" in text
     assert "rag-anything-discover-import" in text
     assert "dspy-discover-import" in text

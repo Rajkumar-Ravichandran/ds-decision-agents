@@ -95,3 +95,4 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "semantic-kernel-discover-import" in text
     assert "mirascope-discover-import" in text
     assert "outlines-discover-import" in text
+    assert "guardrails-discover-import" in text

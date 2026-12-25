@@ -16,7 +16,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "aec-discover-import" in text
     assert "teb-discover-import" in text
     assert "EVALVIEW_DISCOVER_COMPOSE" in text
-    assert "**109** trend" in text
+    assert "**110** trend" in text
     assert "parsebench-discover-import" in text
     assert "strands-eval-discover-import" in text
     assert "roller-bench-discover-import" in text
@@ -35,7 +35,7 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "DISCOVER_SHIP_MANIFEST_INDEX" in text
     assert "ds-abstain-portable" in text
     assert "portfolio_goal_verify.sh" in text
-    assert "**119** sketch manifest" in text
+    assert "**120** sketch manifest" in text
     assert "aicgseceval-discover-import" in text
     assert "skillsbench-discover-import" in text
     assert "nemogym-discover-import" in text
@@ -104,4 +104,5 @@ def test_portfolio_evals_discover_trend_crosswalk() -> None:
     assert "haystack-discover-import" in text
     assert "tensorrt-llm-discover-import" in text
     assert "deepspeed-discover-import" in text
+    assert "unstructured-discover-import" in text
     assert "guidance-discover-import" in text

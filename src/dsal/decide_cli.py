@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import uuid
+from pathlib import Path
 
 import typer
 from dotenv import load_dotenv
@@ -27,6 +30,45 @@ def _run_name(name: str) -> str:
         return validate_run_name(name)
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="--name") from exc
+
+
+def _write_report_atomically(target: Path, contents: str) -> None:
+    """Write a report through a temporary file in a pinned destination directory."""
+    if target.name in {"", ".", ".."}:
+        raise ValueError("output path must name a file")
+    parent = target.parent.resolve(strict=True)
+    use_dir_fd = os.open in os.supports_dir_fd and os.replace in os.supports_dir_fd
+    parent_fd = None
+    if use_dir_fd:
+        directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        parent_fd = os.open(parent, directory_flags)
+    temporary_name = f".{target.name}.{uuid.uuid4().hex}.tmp"
+    temporary_path = parent / temporary_name
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    try:
+        descriptor = (
+            os.open(temporary_name, flags, 0o600, dir_fd=parent_fd)
+            if use_dir_fd
+            else os.open(temporary_path, flags, 0o600)
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(contents)
+        if use_dir_fd:
+            os.replace(temporary_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        else:
+            os.replace(temporary_path, parent / target.name)
+    except BaseException:
+        try:
+            if use_dir_fd:
+                os.unlink(temporary_name, dir_fd=parent_fd)
+            else:
+                temporary_path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+    finally:
+        if parent_fd is not None:
+            os.close(parent_fd)
 
 
 @app.command("practice-causal")
@@ -122,6 +164,40 @@ def abtest(
         prompt_style=prompt_style,
     )
     console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
+
+
+@app.command("abtest-plan")
+def abtest_plan_cmd(
+    input_path: str = typer.Option(..., "--input", help="JSON experiment portfolio plan."),
+    out: str = typer.Option("", help="Optional path for the JSON schedule report."),
+    time_limit_seconds: float | None = typer.Option(
+        None, min=0.01, max=300, help="Optional solver time limit in seconds."
+    ),
+) -> None:
+    """Schedule preregistered experiments under sample, staff, and concurrency limits."""
+    from dsal.abtest.portfolio import plan_from_payload
+
+    try:
+        source = Path(input_path).expanduser()
+        payload = json.loads(source.read_text(encoding="utf-8"))
+        result = plan_from_payload(payload, time_limit_seconds=time_limit_seconds)
+        rendered = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n"
+        if out:
+            target = Path(out).expanduser()
+            if target.is_symlink():
+                raise ValueError("output path must not be a symlink")
+            if target.resolve() == source.resolve() or (
+                target.exists() and target.samefile(source)
+            ):
+                raise ValueError("output path must differ from the input path")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _write_report_atomically(target, rendered)
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if out:
+        console.print(f"Experiment portfolio report written to {target}")
+    else:
+        console.print_json(rendered)
 
 
 @app.command("causal")

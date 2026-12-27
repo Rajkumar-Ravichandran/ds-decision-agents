@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass
 from numbers import Integral, Real
 from typing import Any
@@ -321,7 +320,7 @@ def plan_experiment_portfolio(
 
 def plan_from_payload(payload: Any, *, time_limit_seconds: float | None = None) -> dict[str, Any]:
     """Validate and solve a JSON-compatible experiment portfolio specification."""
-    if not isinstance(payload, MappingABC):
+    if not isinstance(payload, Mapping):
         raise ValueError("portfolio input must be a JSON object")
     required_keys = {
         "experiments",
@@ -361,7 +360,7 @@ def plan_from_payload(payload: Any, *, time_limit_seconds: float | None = None) 
     }
     proposals: list[ExperimentProposal] = []
     for index, item in enumerate(raw_experiments):
-        if not isinstance(item, MappingABC):
+        if not isinstance(item, Mapping):
             raise ValueError(f"experiments[{index}] must be a JSON object")
         missing_experiment = sorted(required_experiment_fields - set(item))
         unknown_experiment = sorted(set(item) - experiment_fields)

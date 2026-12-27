@@ -299,11 +299,7 @@ def test_json_payload_validation_and_cli_output(tmp_path: Path, monkeypatch) -> 
         parent_link.symlink_to(alternate_parent, target_is_directory=True)
         real_replace(source, destination, **kwargs)
 
-    supported_dir_fd = set(cli_module.os.supports_dir_fd)
     monkeypatch.setattr(cli_module.os, "replace", replace_after_parent_swap)
-    monkeypatch.setattr(
-        cli_module.os, "supports_dir_fd", supported_dir_fd | {replace_after_parent_swap}
-    )
     raced = CliRunner().invoke(
         cli_module.app, ["abtest-plan", "--input", str(input_path), "--out", str(raced_path)]
     )

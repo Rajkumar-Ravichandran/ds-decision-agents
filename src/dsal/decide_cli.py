@@ -37,7 +37,7 @@ def _write_report_atomically(target: Path, contents: str) -> None:
     if target.name in {"", ".", ".."}:
         raise ValueError("output path must name a file")
     parent = target.parent.resolve(strict=True)
-    use_dir_fd = os.open in os.supports_dir_fd and os.replace in os.supports_dir_fd
+    use_dir_fd = os.open in os.supports_dir_fd and os.rename in os.supports_dir_fd
     parent_fd = None
     if use_dir_fd:
         directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)

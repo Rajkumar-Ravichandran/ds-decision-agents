@@ -24,7 +24,9 @@ python eval/compose_abstain_discover_stack.py \
   --tracebench-import
 ```
 
-Checked-in sketch has one false success → **hold** on [`discover-ship-gate`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/DISCOVER_SHIP_COMPOSE.md). Hub manifest case **`ds-abstain-portable`** ([`discover_ship_sketch_manifest.json`](https://github.com/Rajkumar-Ravichandran/agent-evals-lab/blob/main/data/fixtures/discover_ship_sketch_manifest.json), sketch `examples/abstain/summary-sketch.json`). Portfolio hub gate: [`portfolio_goal_verify.sh`](https://github.com/Rajkumar-Ravichandran/agent-evals-lab/blob/main/scripts/portfolio_goal_verify.sh). CI: [`.github/workflows/ds-abstain-discover-compose.yml`](../../.github/workflows/ds-abstain-discover-compose.yml).
+Checked-in sketch has one false success → **hold** on [`discover-ship-gate`](https://github.com/Rajkumar-Ravichandran/TraceBench/blob/main/integrations/DISCOVER_SHIP_COMPOSE.md). Hub manifest case **`ds-abstain-portable`** ([`discover_ship_sketch_manifest.json`](https://github.com/Rajkumar-Ravichandran/agent-evals-lab/blob/main/data/fixtures/discover_ship_sketch_manifest.json), sketch `examples/abstain/summary-sketch.json`). Portfolio hub gate: [`portfolio_goal_verify.sh`](https://github.com/Rajkumar-Ravichandran/agent-evals-lab/blob/main/scripts/portfolio_goal_verify.sh).
+
+Run local verification with `uv run pytest -q` and the `decide` commands in the README. This repository has no hosted workflows.
 
 ## Offline abstain gate report
 

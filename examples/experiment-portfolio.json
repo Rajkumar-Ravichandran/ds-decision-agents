@@ -1,0 +1,72 @@
+{
+  "horizon_weeks": 6,
+  "engineering_days_per_week": 4,
+  "max_concurrent_experiments": 2,
+  "audience_capacity_per_week": {
+    "new_users": 600,
+    "checkout_users": 450,
+    "active_users": 900
+  },
+  "experiments": [
+    {
+      "experiment_id": "onboarding-checklist",
+      "audience": "new_users",
+      "priority_points": 85,
+      "baseline_mean": 100,
+      "standard_deviation": 30,
+      "mde_relative": 0.05,
+      "engineering_days": 3,
+      "conflict_groups": ["new-user-journey"],
+      "alpha": 0.05,
+      "target_power": 0.8,
+      "preregistered": true
+    },
+    {
+      "experiment_id": "checkout-trust-copy",
+      "audience": "checkout_users",
+      "priority_points": 70,
+      "baseline_mean": 100,
+      "standard_deviation": 30,
+      "mde_relative": 0.06,
+      "engineering_days": 2,
+      "conflict_groups": ["new-user-journey"],
+      "alpha": 0.05,
+      "target_power": 0.8,
+      "preregistered": true
+    },
+    {
+      "experiment_id": "retention-reminder",
+      "audience": "active_users",
+      "priority_points": 55,
+      "baseline_mean": 100,
+      "standard_deviation": 30,
+      "mde_relative": 0.05,
+      "engineering_days": 2,
+      "alpha": 0.05,
+      "target_power": 0.8,
+      "preregistered": true
+    },
+    {
+      "experiment_id": "checkout-progress-step",
+      "audience": "checkout_users",
+      "priority_points": 45,
+      "baseline_mean": 100,
+      "standard_deviation": 30,
+      "mde_relative": 0.04,
+      "engineering_days": 2,
+      "alpha": 0.05,
+      "target_power": 0.8,
+      "preregistered": true
+    },
+    {
+      "experiment_id": "unregistered-pricing-test",
+      "audience": "active_users",
+      "priority_points": 200,
+      "baseline_mean": 100,
+      "standard_deviation": 30,
+      "mde_relative": 0.05,
+      "engineering_days": 1,
+      "preregistered": false
+    }
+  ]
+}

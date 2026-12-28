@@ -51,6 +51,12 @@ question before it reveals the design label. It shows the explanation after the 
 The session reports first-try learning checks separately from causal-practice scores. The check uses
 synthetic scenarios and does not claim broad causal mastery. The mode is local, deterministic, and
 does not call a model.
+
+Causal evaluation also accepts an optional `identifiability_probability` per conclusion. Reports
+score it against known simulator truth with Brier score, log loss, and a 10-bin reliability table.
+This measures confidence in whether the design identifies the estimand. It does not measure
+confidence in the estimate or claim calibration on real studies. See the [metric definition and
+limits](docs/causal-identifiability-calibration.md).
 The run config includes a SHA-256 source fingerprint for the working-tree Python package,
 dependency lockfile, and adjacent editable `ds-agent-core` source when available. This lets you
 check whether two runs used the same local code. It does not identify remote model weights or

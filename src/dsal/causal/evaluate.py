@@ -8,6 +8,7 @@ scenario and seed), events.jsonl (every model and tool call), and summary.json. 
 from __future__ import annotations
 
 import json
+import math
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable
@@ -18,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from dsal.calibration import binary_brier_loss, binary_log_loss, equal_width_ece
 from dsal.causal.agent import BASELINES, CausalResult, Conclusion, run_baseline, run_causal_agent
 from dsal.causal.simulator import (
     HARD_ADJUSTMENT_STRATEGIES,
@@ -228,6 +230,10 @@ def result_row(sc: Scenario, seed: int, res: CausalResult) -> dict[str, Any]:
         "estimate": c.estimate if c else None,
         "ci_low": c.ci_low if c else None,
         "ci_high": c.ci_high if c else None,
+        "identifiability_probability": c.identifiability_probability if c else None,
+        "identifiability_probability_invalid": (
+            c.identifiability_probability_invalid if c else False
+        ),
         "adjustment_set": c.adjustment_set if c else [],
         "estimand": c.estimand if c else None,
         "cited_tool_steps": c.cited_tool_steps if c else [],
@@ -333,6 +339,116 @@ def _metric(
     }
 
 
+def _valid_identifiability_probability(row: dict[str, Any]) -> float | None:
+    if row.get("identifiability_probability_invalid") is True:
+        return None
+    value = row.get("identifiability_probability")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    probability = float(value)
+    return probability if math.isfinite(probability) and 0 <= probability <= 1 else None
+
+
+def _invalid_identifiability_probability(row: dict[str, Any]) -> bool:
+    if row.get("identifiability_probability_invalid") is True:
+        return True
+    value = row.get("identifiability_probability")
+    if value is None:
+        return False
+    return _valid_identifiability_probability(row) is None
+
+
+def _calibration_item_metric(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
+    if not rows:
+        return {"n": 0, "value": None, "ci95_items": None}
+    values = np.asarray([row[key] for row in rows], dtype=float)
+    interval = item_bootstrap(values) if len(values) >= 2 else None
+    return {
+        "n": len(values),
+        "value": round(float(values.mean()), 4),
+        "ci95_items": [round(interval[0], 4), round(interval[1], 4)] if interval else None,
+    }
+
+
+def _identifiability_calibration(rows: list[dict[str, Any]], bins: int = 10) -> dict[str, Any]:
+    """Summarize optional self-reported identifiability probabilities against simulator truth."""
+    eligible = [r for r in rows if _valid_identifiability_probability(r) is not None]
+    by_item: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in eligible:
+        by_item[row["item_id"]].append(row)
+    item_rows: list[dict[str, Any]] = []
+    for item_id, item in sorted(by_item.items()):
+        labels = {int(not row["should_abstain"]) for row in item}
+        if len(labels) != 1:
+            raise ValueError(f"identifiability truth differs across runs for item {item_id!r}")
+        item_rows.append(
+            {
+                "item_id": item_id,
+                "identifiable": labels.pop(),
+                "probability": float(
+                    np.mean([_valid_identifiability_probability(row) for row in item])
+                ),
+                "brier": float(
+                    np.mean(
+                        [
+                            binary_brier_loss(
+                                _valid_identifiability_probability(row),
+                                int(not row["should_abstain"]),
+                            )
+                            for row in item
+                        ]
+                    )
+                ),
+                "log_loss": float(
+                    np.mean(
+                        [
+                            binary_log_loss(
+                                _valid_identifiability_probability(row),
+                                int(not row["should_abstain"]),
+                            )
+                            for row in item
+                        ]
+                    )
+                ),
+            }
+        )
+    ece, shared_bins = equal_width_ece(
+        [item["probability"] for item in item_rows],
+        [item["identifiable"] for item in item_rows],
+        bins,
+        include_empty=True,
+    )
+    reliability_bins = [
+        {
+            "lower": row["lower"],
+            "upper": row["upper"],
+            "n": row["count"],
+            "mean_probability": row["confidence"],
+            "observed_identifiable_rate": row["accuracy"],
+        }
+        for row in shared_bins
+    ]
+
+    return {
+        "n_scored": len(eligible),
+        "n_items": len(item_rows),
+        "n_missing_probability": sum(
+            r.get("identifiability_probability") is None
+            and not _invalid_identifiability_probability(r)
+            for r in rows
+        ),
+        "n_invalid_probability": sum(_invalid_identifiability_probability(r) for r in rows),
+        "brier_score": _calibration_item_metric(item_rows, "brier"),
+        "log_loss": _calibration_item_metric(item_rows, "log_loss"),
+        "expected_calibration_error": round(ece, 4) if ece is not None else None,
+        "reliability_bins": reliability_bins,
+        "interpretation": (
+            "Self-reported probability that the requested estimand is identifiable, scored against "
+            "synthetic simulator truth. These metrics do not measure real-world causal validity."
+        ),
+    }
+
+
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not rows:
         return {"n_items": 0}
@@ -370,6 +486,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             rows, lambda r: r["grounded"], lambda r: r["grounded"] is not None
         ),
         "citations_valid_rate": _metric(rows, lambda r: r["citations_valid"]),
+        "identifiability_calibration": _identifiability_calibration(rows),
         "by_family": {
             f: {
                 "n": len(v),

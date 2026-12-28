@@ -77,6 +77,9 @@ first-stage F of at least 10. Run first_stage first.
 example treatment chosen on unrecorded information with no valid instrument, diverging \
 pre-trends, or a weak instrument.
 - Abstaining when warranted is a correct answer; a confident wrong estimate is the worst outcome.
+- On conclude, optionally report identifiability_probability: your probability from 0 to 1 that the
+  requested causal estimand is identifiable under the stated assumptions. This is confidence in
+  whether the design supports the estimand, not confidence in the numerical estimate.
 - Finish by calling conclude. When you abstain, omit estimate, ci_low and ci_high."""
 
 SYSTEM_HARD = (
@@ -151,6 +154,12 @@ CONCLUDE_PARAMS = {
         "estimate": {"type": "number", "description": "Omit when abstaining."},
         "ci_low": {"type": "number", "description": "Omit when abstaining."},
         "ci_high": {"type": "number", "description": "Omit when abstaining."},
+        "identifiability_probability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Optional probability from 0 to 1 that the requested estimand is identifiable.",
+        },
         "adjustment_set": {"type": "array", "items": {"type": "string"}},
         "reasoning": {"type": "string"},
         "cited_tool_steps": {"type": "array", "items": {"type": "integer"}},
@@ -181,6 +190,8 @@ class Conclusion:
     reasoning: str = ""
     cited_tool_steps: list[int] = field(default_factory=list)
     estimand: str | None = None
+    identifiability_probability: float | None = None
+    identifiability_probability_invalid: bool = False
 
 
 @dataclass
@@ -202,9 +213,17 @@ class CausalResult:
 def _float(x: Any) -> float | None:
     try:
         v = float(x)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return v if np.isfinite(v) else None
+
+
+def _probability(x: Any) -> float | None:
+    """Read an optional probability. Invalid values are excluded from calibration metrics."""
+    if isinstance(x, bool):
+        return None
+    value = _float(x)
+    return value if value is not None and 0 <= value <= 1 else None
 
 
 def _str_list(x: Any) -> list[str]:
@@ -236,6 +255,8 @@ def normalize_strategy(s: Any) -> str | None:
 def parse_conclusion(args: dict[str, Any] | None) -> Conclusion | None:
     if args is None:
         return None
+    raw_probability = args.get("identifiability_probability")
+    probability = _probability(raw_probability)
     return Conclusion(
         strategy=normalize_strategy(args.get("strategy")),
         estimate=_float(args.get("estimate")),
@@ -245,6 +266,8 @@ def parse_conclusion(args: dict[str, Any] | None) -> Conclusion | None:
         reasoning=str(args.get("reasoning") or ""),
         cited_tool_steps=_int_list(args.get("cited_tool_steps")),
         estimand=str(args["estimand"]).strip() if args.get("estimand") else None,
+        identifiability_probability=probability,
+        identifiability_probability_invalid=(raw_probability is not None and probability is None),
     )
 
 

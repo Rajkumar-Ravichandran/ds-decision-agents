@@ -1,10 +1,23 @@
 import json
+import math
 
 import pytest
 
 from dsal.causal import estimators as E
-from dsal.causal.agent import CausalTools, parse_conclusion, run_baseline, run_causal_agent
-from dsal.causal.evaluate import read_results, run_causal_eval, score_conclusion, summarize
+from dsal.causal.agent import (
+    CausalTools,
+    conclude_tool,
+    parse_conclusion,
+    run_baseline,
+    run_causal_agent,
+)
+from dsal.causal.evaluate import (
+    read_results,
+    result_row,
+    run_causal_eval,
+    score_conclusion,
+    summarize,
+)
 from dsal.causal.simulator import Truth, make_scenario
 from dsal.llm import FakeModel
 from dsal.testing import call
@@ -61,6 +74,35 @@ def test_parse_conclusion_normalizes_loose_model_output():
     assert c.adjustment_set == ["a", "b"] and c.cited_tool_steps == [3]
     assert parse_conclusion({"strategy": "magic"}).strategy is None
     assert parse_conclusion(None) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected", "invalid"),
+    [
+        (None, None, False),
+        (0.73, 0.73, False),
+        ("0.73", 0.73, False),
+        (True, None, True),
+        (float("nan"), None, True),
+        (float("inf"), None, True),
+        (10**400, None, True),
+        (-0.01, None, True),
+        (1.01, None, True),
+    ],
+)
+def test_identifiability_probability_parser_is_optional_and_bounded(raw, expected, invalid):
+    conclusion = parse_conclusion({"strategy": "abstain", "identifiability_probability": raw})
+    assert conclusion.identifiability_probability == expected
+    assert conclusion.identifiability_probability_invalid is invalid
+
+
+def test_identifiability_probability_is_optional_in_both_conclude_schemas():
+    for tier in ("standard", "hard"):
+        schema = conclude_tool(tier).spec()["function"]["parameters"]
+        assert "identifiability_probability" in schema["properties"]
+        assert "identifiability_probability" not in schema["required"]
+        assert schema["properties"]["identifiability_probability"]["minimum"] == 0
+        assert schema["properties"]["identifiability_probability"]["maximum"] == 1
 
 
 def test_score_correct_adjustment():
@@ -144,6 +186,64 @@ def test_summarize_abstention_and_coverage_math():
     assert s["tokens_per_question"] == 15
 
 
+def test_identifiability_calibration_scores_all_valid_probabilities_and_reports_bad_values():
+    rows = [
+        _row("unidentified-certain", "f", True, True, True),
+        _row("identified-certain", "f", True, False, False),
+        _row("unidentified-uncertain", "f", False, True, True),
+        _row("missing", "f", False, False, False),
+        _row("invalid", "f", False, True, True),
+        _row("flagged-invalid", "f", False, True, True),
+    ]
+    rows[0]["identifiability_probability"] = 0.0
+    rows[1]["identifiability_probability"] = 1.0
+    rows[2]["identifiability_probability"] = 0.5
+    rows[4]["identifiability_probability"] = 1.2
+    rows[4]["identifiability_probability_invalid"] = True
+    rows[5]["identifiability_probability"] = 0.7
+    rows[5]["identifiability_probability_invalid"] = True
+
+    calibration = summarize(rows)["identifiability_calibration"]
+
+    assert calibration["n_scored"] == 3
+    assert calibration["n_missing_probability"] == 1
+    assert calibration["n_invalid_probability"] == 2
+    assert calibration["brier_score"]["value"] == pytest.approx(1 / 12, abs=0.0001)
+    assert calibration["log_loss"]["value"] == pytest.approx(-math.log(0.5) / 3, abs=0.0001)
+    assert calibration["expected_calibration_error"] == pytest.approx(1 / 6, abs=0.0001)
+    assert calibration["reliability_bins"][0]["n"] == 1
+    assert calibration["reliability_bins"][5]["observed_identifiable_rate"] == 0.0
+    assert calibration["reliability_bins"][9]["mean_probability"] == 1.0
+
+
+def test_identifiability_calibration_handles_legacy_rows_without_probabilities():
+    calibration = summarize([_row("legacy", "f", True, True, True)])["identifiability_calibration"]
+
+    assert calibration["n_scored"] == 0
+    assert calibration["n_missing_probability"] == 1
+    assert calibration["n_invalid_probability"] == 0
+    assert calibration["brier_score"] == {"n": 0, "value": None, "ci95_items": None}
+    assert calibration["expected_calibration_error"] is None
+
+
+def test_identifiability_calibration_weights_scenarios_not_repeated_seeds():
+    rows = [
+        _row("scenario-a", "f", False, True, True, seed=0),
+        _row("scenario-a", "f", False, True, True, seed=1),
+        _row("scenario-b", "f", True, False, False, seed=0),
+    ]
+    rows[0]["identifiability_probability"] = 0.0
+    rows[1]["identifiability_probability"] = 0.5
+    rows[2]["identifiability_probability"] = 1.0
+
+    calibration = summarize(rows)["identifiability_calibration"]
+
+    assert calibration["n_scored"] == 3
+    assert calibration["n_items"] == 2
+    assert calibration["brier_score"]["value"] == 0.0625
+    assert calibration["expected_calibration_error"] == 0.125
+
+
 def test_tools_validate_inputs_and_number_results():
     sc = make_scenario("observed_confounding", 0)
     ct = CausalTools(sc)
@@ -176,6 +276,7 @@ def test_fake_model_episode_adjusts_and_concludes():
                 adjustment_set=covs,
                 reasoning="Opt-in driven by recorded covariates.",
                 cited_tool_steps=[2],
+                identifiability_probability=0.82,
             ),
         ]
     )
@@ -184,6 +285,12 @@ def test_fake_model_episode_adjusts_and_concludes():
     assert [r["tool"] for r in res.tool_results] == ["describe_data", "regression_adjustment"]
     s = score_conclusion(res.conclusion, sc.truth, res.tool_results)
     assert s.correct and s.grounded and s.citations_valid
+    row = result_row(sc, 0, res)
+    calibration = summarize([row])["identifiability_calibration"]
+    assert row["identifiability_probability"] == 0.82
+    assert calibration["n_scored"] == 1
+    assert calibration["brier_score"]["value"] == pytest.approx((0.82 - 1) ** 2)
+    assert calibration["brier_score"]["ci95_items"] is None
     assert "describe_data" in str(model.seen[0][1]["content"])
 
 

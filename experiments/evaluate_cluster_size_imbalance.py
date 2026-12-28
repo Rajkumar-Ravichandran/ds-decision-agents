@@ -60,6 +60,7 @@ def _simulate(
     effect: float,
     cluster_shock_sd: float,
     individual_noise_sd: float,
+    size_heterogeneous_effect: bool = False,
 ) -> pd.DataFrame:
     sizes = np.tile(size_profile, n_clusters // 2)
     rng.shuffle(sizes)
@@ -70,7 +71,10 @@ def _simulate(
     treatment = np.repeat(cluster_treatment, sizes)
     cluster_shock = rng.normal(0.0, cluster_shock_sd, size=n_clusters)
     outcome = (
-        effect * treatment
+        np.repeat(
+            (2.0 + 0.5 * sizes if size_heterogeneous_effect else effect) * cluster_treatment,
+            sizes,
+        )
         + np.repeat(cluster_shock, sizes)
         + rng.normal(0.0, individual_noise_sd, size=len(cluster_ids))
     )

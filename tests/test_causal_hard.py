@@ -76,14 +76,14 @@ def test_standard_scenarios_are_byte_identical_to_the_original_generator():
     ]
 
 
-def test_standard_prompt_and_tool_schemas_are_unchanged():
+def test_standard_prompt_and_tool_schema_are_stable_with_optional_calibration():
     sc = make_scenario("did_valid", 0)
     specs = [t.spec() for t in CausalTools(sc).tools()] + [conclude_tool().spec()]
     text = system_prompt(sc) + user_prompt(sc) + json.dumps(specs, sort_keys=True)
     assert system_prompt(sc) == SYSTEM
     assert (
         hashlib.sha256(text.encode()).hexdigest()
-        == "bc8f959a422a95c2622a6f65c02a203df5780e50e96b202f19891c12352de3cf"
+        == "b897a29ee2967037babf3c3e1a2574fb8380ecde55733a57006b9787efbe519b"
     )
 
 

@@ -13,6 +13,8 @@ from typing import Any
 
 import numpy as np
 
+from dsal.calibration import binary_brier_loss, binary_log_loss, equal_width_ece
+
 _EFFECTS = {"support", "contradict", "neutral"}
 _MAX_INPUT_BYTES = 64 * 1024 * 1024
 _MAX_ROWS = 1_000_000
@@ -106,46 +108,20 @@ def _validate_row(row: Any, line_number: int, seen: set[tuple[str, str, str]]) -
 
 
 def _brier(rows: list[dict[str, Any]], key: str) -> float:
-    return float(np.mean([(row[key] - row["outcome"]) ** 2 for row in rows]))
+    return float(np.mean([binary_brier_loss(row[key], row["outcome"]) for row in rows]))
 
 
 def _log_loss(rows: list[dict[str, Any]], key: str) -> float:
-    return float(
-        np.mean(
-            [
-                -row["outcome"] * math.log(max(row[key], _EPSILON))
-                - (1 - row["outcome"]) * math.log(max(1 - row[key], _EPSILON))
-                for row in rows
-            ]
-        )
-    )
+    return float(np.mean([binary_log_loss(row[key], row["outcome"]) for row in rows]))
 
 
 def _ece(rows: list[dict[str, Any]], key: str, bins: int) -> tuple[float, list[dict[str, Any]]]:
-    reliability: list[dict[str, Any]] = []
-    weighted_gap = 0.0
-    for index in range(bins):
-        lower, upper = index / bins, (index + 1) / bins
-        members = [
-            row
-            for row in rows
-            if lower <= row[key] < upper or (index == bins - 1 and row[key] == 1)
-        ]
-        if not members:
-            continue
-        confidence = float(np.mean([row[key] for row in members]))
-        accuracy = float(np.mean([row["outcome"] for row in members]))
-        weighted_gap += len(members) / len(rows) * abs(confidence - accuracy)
-        reliability.append(
-            {
-                "lower": lower,
-                "upper": upper,
-                "count": len(members),
-                "confidence": confidence,
-                "accuracy": accuracy,
-            }
-        )
-    return float(weighted_gap), reliability
+    ece, reliability = equal_width_ece(
+        [row[key] for row in rows], [row["outcome"] for row in rows], bins
+    )
+    if ece is None:
+        raise ValueError("calibration rows must not be empty")
+    return ece, reliability
 
 
 def _metrics(rows: list[dict[str, Any]], bins: int) -> dict[str, Any]:

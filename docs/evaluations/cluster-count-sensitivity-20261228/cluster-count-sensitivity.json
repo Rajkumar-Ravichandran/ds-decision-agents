@@ -13,7 +13,7 @@
       "Each cluster count uses a separate deterministic seed stream.",
       "Monte Carlo coverage describes this design and does not validate other data-generating processes."
     ],
-    "replicates_per_cluster_count": 100,
+    "replicates_per_cluster_count": 1000,
     "rows_per_cluster": 4,
     "seed": 20261228
   },
@@ -32,7 +32,7 @@
           "The cluster method uses grouped cross-fitting and CR1 standard errors with a t reference.",
           "Results do not establish finite-sample coverage for few clusters, unequal cluster sizes, or observational studies."
         ],
-        "replicates": 100,
+        "replicates": 1000,
         "rows_per_cluster": 4,
         "sample_size": 80,
         "seed": 20261228,
@@ -40,36 +40,36 @@
       },
       "results": {
         "cluster_robust_standard_error": {
-          "bias": 0.008661893627754998,
-          "coverage": 0.98,
+          "bias": 0.008043625366769449,
+          "coverage": 0.961,
           "coverage_wilson_95": [
-            0.929988209271456,
-            0.9944980324498376
+            0.9471306895804986,
+            0.9713410390958196
           ],
-          "covered": 98,
+          "covered": 961,
           "failures": 0,
-          "mean_interval_width": 5.655422075728219,
-          "mean_standard_error": 1.351016980387019,
-          "replicates": 100,
-          "rmse": 1.2598317816557438,
+          "mean_interval_width": 5.706531498824213,
+          "mean_standard_error": 1.363226449023643,
+          "replicates": 1000,
+          "rmse": 1.365794705220967,
           "success_rate": 1.0,
-          "successful": 100
+          "successful": 1000
         },
         "iid_standard_error": {
-          "bias": 0.008661893627754998,
-          "coverage": 0.63,
+          "bias": 0.008043625366769454,
+          "coverage": 0.645,
           "coverage_wilson_95": [
-            0.5322052958094291,
-            0.7181763946567546
+            0.6148387032147422,
+            0.6740515368244469
           ],
-          "covered": 63,
+          "covered": 645,
           "failures": 0,
-          "mean_interval_width": 2.508421662720492,
-          "mean_standard_error": 0.6399152439806552,
-          "replicates": 100,
-          "rmse": 1.2598317816557436,
+          "mean_interval_width": 2.5368781072560114,
+          "mean_standard_error": 0.6471746744497814,
+          "replicates": 1000,
+          "rmse": 1.365794705220967,
           "success_rate": 1.0,
-          "successful": 100
+          "successful": 1000
         }
       }
     },
@@ -87,7 +87,7 @@
           "The cluster method uses grouped cross-fitting and CR1 standard errors with a t reference.",
           "Results do not establish finite-sample coverage for few clusters, unequal cluster sizes, or observational studies."
         ],
-        "replicates": 100,
+        "replicates": 1000,
         "rows_per_cluster": 4,
         "sample_size": 160,
         "seed": 21261231,
@@ -95,36 +95,36 @@
       },
       "results": {
         "cluster_robust_standard_error": {
-          "bias": 0.2174290353953072,
-          "coverage": 0.88,
+          "bias": 0.09006104221013565,
+          "coverage": 0.951,
           "coverage_wilson_95": [
-            0.8018790057328857,
-            0.9300059356298052
+            0.9358092984933898,
+            0.9627389653526394
           ],
-          "covered": 88,
+          "covered": 951,
           "failures": 0,
-          "mean_interval_width": 3.895723520855489,
-          "mean_standard_error": 0.9630051438567507,
-          "replicates": 100,
-          "rmse": 1.1541634086180215,
+          "mean_interval_width": 3.870182263816643,
+          "mean_standard_error": 0.9566914612308403,
+          "replicates": 1000,
+          "rmse": 0.9608945974820381,
           "success_rate": 1.0,
-          "successful": 100
+          "successful": 1000
         },
         "iid_standard_error": {
-          "bias": 0.2174290353953072,
-          "coverage": 0.64,
+          "bias": 0.09006104221013564,
+          "coverage": 0.668,
           "coverage_wilson_95": [
-            0.5423540245160874,
-            0.7272877959859567
+            0.6382178440412442,
+            0.6964963651076094
           ],
-          "covered": 64,
+          "covered": 668,
           "failures": 0,
-          "mean_interval_width": 1.8507067590049247,
-          "mean_standard_error": 0.47212774663286244,
-          "replicates": 100,
-          "rmse": 1.1541634086180215,
+          "mean_interval_width": 1.8397744068685988,
+          "mean_standard_error": 0.46933883004496635,
+          "replicates": 1000,
+          "rmse": 0.9608945974820381,
           "success_rate": 1.0,
-          "successful": 100
+          "successful": 1000
         }
       }
     },
@@ -142,7 +142,7 @@
           "The cluster method uses grouped cross-fitting and CR1 standard errors with a t reference.",
           "Results do not establish finite-sample coverage for few clusters, unequal cluster sizes, or observational studies."
         ],
-        "replicates": 100,
+        "replicates": 1000,
         "rows_per_cluster": 4,
         "sample_size": 320,
         "seed": 22261234,
@@ -150,36 +150,36 @@
       },
       "results": {
         "cluster_robust_standard_error": {
-          "bias": 0.0708257305549322,
-          "coverage": 0.95,
+          "bias": 0.029752001694359133,
+          "coverage": 0.939,
           "coverage_wilson_95": [
-            0.8882495307680808,
-            0.9784563208456319
+            0.9224198811757163,
+            0.9522202248739662
           ],
-          "covered": 95,
+          "covered": 939,
           "failures": 0,
-          "mean_interval_width": 2.7363441786096865,
-          "mean_standard_error": 0.687368155341429,
-          "replicates": 100,
-          "rmse": 0.7134761007772009,
+          "mean_interval_width": 2.689848619517711,
+          "mean_standard_error": 0.6756884964248165,
+          "replicates": 1000,
+          "rmse": 0.6928886717070145,
           "success_rate": 1.0,
-          "successful": 100
+          "successful": 1000
         },
         "iid_standard_error": {
-          "bias": 0.07082573055493217,
-          "coverage": 0.66,
+          "bias": 0.029752001694359126,
+          "coverage": 0.661,
           "coverage_wilson_95": [
-            0.5627772885472462,
-            0.7453847920265184
+            0.6310943749213436,
+            0.6896734088463077
           ],
-          "covered": 66,
+          "covered": 661,
           "failures": 0,
-          "mean_interval_width": 1.3393880453100848,
-          "mean_standard_error": 0.3416869023806066,
-          "replicates": 100,
-          "rmse": 0.7134761007772009,
+          "mean_interval_width": 1.317843502920662,
+          "mean_standard_error": 0.33619074465542315,
+          "replicates": 1000,
+          "rmse": 0.6928886717070145,
           "success_rate": 1.0,
-          "successful": 100
+          "successful": 1000
         }
       }
     },
@@ -197,7 +197,7 @@
           "The cluster method uses grouped cross-fitting and CR1 standard errors with a t reference.",
           "Results do not establish finite-sample coverage for few clusters, unequal cluster sizes, or observational studies."
         ],
-        "replicates": 100,
+        "replicates": 1000,
         "rows_per_cluster": 4,
         "sample_size": 800,
         "seed": 23261237,
@@ -205,36 +205,36 @@
       },
       "results": {
         "cluster_robust_standard_error": {
-          "bias": -0.0018722303413244502,
-          "coverage": 0.98,
+          "bias": -0.016828642285220265,
+          "coverage": 0.959,
           "coverage_wilson_95": [
-            0.929988209271456,
-            0.9944980324498376
+            0.9448520067923587,
+            0.9696350289179017
           ],
-          "covered": 98,
+          "covered": 959,
           "failures": 0,
-          "mean_interval_width": 1.693041265176025,
-          "mean_standard_error": 0.4292795574302169,
-          "replicates": 100,
-          "rmse": 0.3984319370807977,
+          "mean_interval_width": 1.6817209429329532,
+          "mean_standard_error": 0.4264092299181652,
+          "replicates": 1000,
+          "rmse": 0.41121129817811714,
           "success_rate": 1.0,
-          "successful": 100
+          "successful": 1000
         },
         "iid_standard_error": {
-          "bias": -0.0018722303413244545,
-          "coverage": 0.67,
+          "bias": -0.01682864228522025,
+          "coverage": 0.691,
           "coverage_wilson_95": [
-            0.5730534379509052,
-            0.7543687726587197
+            0.6616750359751813,
+            0.7188631422833365
           ],
-          "covered": 67,
+          "covered": 691,
           "failures": 0,
-          "mean_interval_width": 0.8452401690033756,
-          "mean_standard_error": 0.2156264542793955,
-          "replicates": 100,
-          "rmse": 0.3984319370807977,
+          "mean_interval_width": 0.8392380332700135,
+          "mean_standard_error": 0.21409526906867068,
+          "replicates": 1000,
+          "rmse": 0.41121129817811714,
           "success_rate": 1.0,
-          "successful": 100
+          "successful": 1000
         }
       }
     }

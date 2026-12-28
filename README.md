@@ -207,10 +207,21 @@ interval uses a CR1 cluster-robust standard error with a t reference distributio
 least `folds` clusters in each treatment group. Do not include the cluster identifier as a model
 covariate. Cluster-robust intervals can remain unreliable with few independent clusters.
 The [cluster-count sensitivity study](docs/evaluations/cluster-count-sensitivity-20261228/cluster-count-sensitivity.md)
-checks 20, 40, 80, and 200 clusters under one constant-effect randomized design. At 100
-replicates per count, clustered interval coverage ranges from 88% to 98%, with wide Monte Carlo
-intervals. This variation supports the warning above; it does not validate the method for other
-designs or establish a universal minimum cluster count.
+checks 20, 40, 80, and 200 clusters under one constant-effect randomized design. At 1,000
+replicates per count, clustered interval coverage ranges from 93.9% to 96.1%. Each Wilson 95%
+interval includes the nominal 95% rate. The iid intervals cover only 64.5% to 69.1% in this
+design. These results show the effect of the shared cluster shock in this simulation. They do
+not validate the method for other designs or establish a universal minimum cluster count.
+
+Reproduce the checked-in report after installing the project dependencies:
+
+```bash
+python -m experiments.evaluate_cluster_count_sensitivity \
+  --replicates 1000 --clusters 20 40 80 200 \
+  --rows-per-cluster 4 --seed 20261228 \
+  --json-out docs/evaluations/cluster-count-sensitivity-20261228/cluster-count-sensitivity.json \
+  --markdown-out docs/evaluations/cluster-count-sensitivity-20261228/cluster-count-sensitivity.md
+```
 
 ```python
 from dsal.causal.estimators import cross_fitted_aipw

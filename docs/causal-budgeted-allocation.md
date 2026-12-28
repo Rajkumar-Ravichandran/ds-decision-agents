@@ -1,0 +1,79 @@
+# Budget-constrained treatment allocation
+
+`allocate_treatment` turns row-level benefit and cost estimates into a binary treatment plan.
+It uses a mixed-integer linear program to maximize total estimated net benefit under a total
+budget and an optional treatment-count limit. The solver can select different combinations when
+unit costs differ. It does not choose a simple score cutoff.
+
+## Example
+
+```python
+import pandas as pd
+
+from dsal.causal.allocation import allocate_treatment
+
+candidates = pd.DataFrame(
+    {
+        "estimated_incremental_value": [34.0, 20.0, 18.0, 12.0],
+        "intervention_cost": [20.0, 8.0, 7.0, 4.0],
+    },
+    index=["account-a", "account-b", "account-c", "account-d"],
+)
+
+plan = allocate_treatment(
+    candidates,
+    expected_benefit="estimated_incremental_value",
+    treatment_cost="intervention_cost",
+    budget=15.0,
+    max_treated=3,
+)
+
+print(plan.decisions)
+print(plan.to_dict())
+```
+
+The benefit and cost columns must use the same units. The benefit must represent the estimated
+incremental value caused by treatment, such as incremental contribution margin. The optimizer
+subtracts cost from benefit and selects only candidates with positive estimated net benefit.
+It preserves the input row order and index in `plan.decisions`.
+
+## Valid evaluation workflow
+
+1. Estimate each candidate's treatment benefit from pre-treatment features. Use a defensible
+   causal design and fit the benefit model without the outcomes used for final evaluation.
+2. Use the optimizer to make a frozen allocation for a separate evaluation cohort.
+3. Record the decisions before treatment starts. Do not change them after observing outcomes.
+4. Evaluate the frozen policy with `cross_fitted_policy_value` on the independent cohort when its
+   identification assumptions are credible.
+5. Report the realized rollout separately. The value estimate does not establish that the model
+   will remain valid after deployment.
+
+```python
+from dsal.causal.estimators import cross_fitted_policy_value
+
+# evaluation_data must contain decisions recorded before outcomes were observed. The benefit
+# model used to create those decisions must not use these evaluation outcomes.
+evaluation = cross_fitted_policy_value(
+    evaluation_data,
+    treatment="assigned_treatment",
+    outcome="incremental_value",
+    covariates=["prior_value", "account_age_days"],
+    policy="recommended_treatment",
+    cluster="site_id",  # omit when rows are independent
+)
+```
+
+## Limits
+
+- The optimizer does not estimate benefits or prove causal identification.
+- The objective assumes additive value across candidates. It does not model interference or
+  interactions between treatment decisions.
+- The function has no fairness constraints. Do not infer that a budget-optimal allocation is fair.
+- Missing or non-finite estimates fail validation. They are not imputed or silently removed.
+- Treatment costs must be non-negative. A candidate with zero or negative estimated net benefit
+  is not selected.
+- Solver success does not remove uncertainty in the estimated benefit inputs.
+
+The implementation uses `scipy.optimize.milp` with HiGHS. The returned optimality gap is zero for
+the solver's optimal status. The module raises an error if the solver does not prove an optimum or
+returns a solution that violates the budget or capacity limit.

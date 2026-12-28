@@ -313,6 +313,58 @@ def test_cluster_power_responds_to_icc_and_cluster_size():
     assert perfect_icc_small["clusters_per_arm"] == perfect_icc_large["clusters_per_arm"]
 
 
+def test_cluster_power_sensitivity_reports_each_assumption_and_both_resource_views():
+    report = st.cluster_power_sensitivity(50, 10, 0.10, [8, 12, 24], [0.02, 0.10, 0.20])
+
+    assert report["scenario_count"] == 9
+    assert [(item["cluster_size"], item["icc"]) for item in report["scenarios"]] == [
+        (size, icc) for size in [8, 12, 24] for icc in [0.02, 0.10, 0.20]
+    ]
+    assert all(item["achieved_power"] >= report["target_power"] for item in report["scenarios"])
+    assert report["maximum_cluster_count_scenario"]["clusters_per_arm"] == max(
+        item["clusters_per_arm"] for item in report["scenarios"]
+    )
+    assert report["minimum_participant_count_scenario"]["total_individuals"] == min(
+        item["total_individuals"] for item in report["scenarios"]
+    )
+
+
+def test_cluster_power_sensitivity_keeps_feasible_scenarios_when_one_exceeds_limit():
+    report = st.cluster_power_sensitivity(
+        50, 10, 1e-6, [1, 1_000_000], [0.0, 0.1]
+    )
+
+    assert report["scenario_count"] == 4
+    assert report["feasible_scenario_count"] == 1
+    assert [item["status"] for item in report["scenarios"]].count("exceeds_planning_limit") == 3
+    assert report["scenarios"][-2]["status"] == "planned"
+    assert report["scenarios"][-1]["status"] == "exceeds_planning_limit"
+
+
+def test_cluster_power_sensitivity_fails_when_every_scenario_exceeds_limit():
+    with pytest.raises(ValueError, match="all scenarios exceed"):
+        st.cluster_power_sensitivity(50, 10, 1e-9, [1], [0.0])
+
+
+@pytest.mark.parametrize(
+    ("cluster_sizes", "iccs", "message"),
+    [
+        ([], [0.1], "cluster_sizes"),
+        ([12], [], "iccs"),
+        ([12, 12], [0.1], "cluster_sizes must not contain duplicates"),
+        ([12], [0.1, 0.1], "iccs must not contain duplicates"),
+        ([True], [0.1], "cluster size must be an integer"),
+        ([1_000_001], [0.1], "cluster size must be an integer"),
+        ([12], [float("nan")], "ICC must be a finite number"),
+        (list(range(1, 12)), [0.1], "at most 10 values"),
+        ([12], [*([0.1] * 11)], "at most 10 values"),
+    ],
+)
+def test_cluster_power_sensitivity_rejects_invalid_grid(cluster_sizes, iccs, message):
+    with pytest.raises(ValueError, match=message):
+        st.cluster_power_sensitivity(50, 10, 0.1, cluster_sizes, iccs)
+
+
 def test_cluster_power_is_calibrated_under_equal_size_normal_random_intercepts():
     plan = st.required_clusters_per_arm(50, 10, 0.10, 12, 0.10, power=0.80)
     clusters = plan["clusters_per_arm"]

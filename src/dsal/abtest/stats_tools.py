@@ -18,6 +18,11 @@ from statsmodels.stats.proportion import confint_proportions_2indep
 
 MAX_PLANNED_CLUSTER_SIZE = 1_000_000
 MAX_PLANNED_CLUSTERS_PER_ARM = 1_048_576
+MAX_CLUSTER_SENSITIVITY_VALUES = 10
+
+
+class ClusterPlanningLimitError(ValueError):
+    """The requested design requires more clusters than the planner can calculate safely."""
 
 
 def _z(q: float) -> float:
@@ -147,7 +152,9 @@ def required_clusters_per_arm(
         while not reaches_target(upper):
             lower, upper = upper, upper * 2
             if upper > MAX_PLANNED_CLUSTERS_PER_ARM:
-                raise ValueError("required cluster count exceeds the supported planning limit")
+                raise ClusterPlanningLimitError(
+                    "required cluster count exceeds the supported planning limit"
+                )
         while lower + 1 < upper:
             middle = (lower + upper) // 2
             if reaches_target(middle):
@@ -178,6 +185,93 @@ def required_clusters_per_arm(
             required, baseline_mean, sd, mde_relative, cluster_size, icc, alpha
         ),
         "degrees_freedom": 2 * required - 2,
+    }
+
+
+def cluster_power_sensitivity(
+    baseline_mean: float,
+    sd: float,
+    mde_relative: float,
+    cluster_sizes: list[int] | tuple[int, ...],
+    iccs: list[float] | tuple[float, ...],
+    alpha: float = 0.05,
+    power: float = 0.8,
+) -> dict[str, Any]:
+    """Compare equal-size cluster plans across a bounded cluster-size and ICC grid."""
+    if not isinstance(cluster_sizes, (list, tuple)) or not cluster_sizes:
+        raise ValueError("cluster_sizes must be a non-empty list or tuple")
+    if not isinstance(iccs, (list, tuple)) or not iccs:
+        raise ValueError("iccs must be a non-empty list or tuple")
+    if len(cluster_sizes) > MAX_CLUSTER_SENSITIVITY_VALUES:
+        raise ValueError(
+            f"cluster_sizes must contain at most {MAX_CLUSTER_SENSITIVITY_VALUES} values"
+        )
+    if len(iccs) > MAX_CLUSTER_SENSITIVITY_VALUES:
+        raise ValueError(f"iccs must contain at most {MAX_CLUSTER_SENSITIVITY_VALUES} values")
+    if any(
+        isinstance(size, bool)
+        or not isinstance(size, Integral)
+        or not 1 <= size <= MAX_PLANNED_CLUSTER_SIZE
+        for size in cluster_sizes
+    ):
+        raise ValueError(
+            f"each cluster size must be an integer from 1 through {MAX_PLANNED_CLUSTER_SIZE}"
+        )
+    if any(not _is_finite_real(icc) or not 0 <= icc <= 1 for icc in iccs):
+        raise ValueError("each ICC must be a finite number between 0 and 1")
+    normalized_sizes = [int(size) for size in cluster_sizes]
+    normalized_iccs = [float(icc) for icc in iccs]
+    if len(set(normalized_sizes)) != len(normalized_sizes):
+        raise ValueError("cluster_sizes must not contain duplicates")
+    if len(set(normalized_iccs)) != len(normalized_iccs):
+        raise ValueError("iccs must not contain duplicates")
+
+    scenarios: list[dict[str, Any]] = []
+    for cluster_size, icc in product(normalized_sizes, normalized_iccs):
+        try:
+            plan = required_clusters_per_arm(
+                baseline_mean, sd, mde_relative, cluster_size, icc, alpha, power
+            )
+        except ClusterPlanningLimitError as exc:
+            scenarios.append(
+                {
+                    "cluster_size": cluster_size,
+                    "icc": icc,
+                    "status": "exceeds_planning_limit",
+                    "reason": str(exc),
+                }
+            )
+            continue
+        scenarios.append(
+            {
+                "cluster_size": cluster_size,
+                "icc": icc,
+                "status": "planned",
+                "clusters_per_arm": plan["clusters_per_arm"],
+                "total_clusters": plan["total_clusters"],
+                "total_individuals": plan["total_individuals"],
+                "cluster_mean_sd": plan["cluster_mean_sd"],
+                "design_effect": plan["design_effect"],
+                "achieved_power": plan["achieved_power"],
+            }
+        )
+
+    planned = [item for item in scenarios if item["status"] == "planned"]
+    if not planned:
+        raise ClusterPlanningLimitError("all scenarios exceed the supported planning limit")
+    maximum_cluster_count = max(planned, key=lambda item: item["clusters_per_arm"])
+    minimum_participant_count = min(planned, key=lambda item: item["total_individuals"])
+    return {
+        "analysis_unit": "cluster",
+        "test": "two-sided equal-variance cluster-mean t test",
+        "estimand": "unweighted difference in mean cluster outcomes",
+        "alpha": alpha,
+        "target_power": power,
+        "scenario_count": len(scenarios),
+        "feasible_scenario_count": len(planned),
+        "scenarios": scenarios,
+        "maximum_cluster_count_scenario": maximum_cluster_count,
+        "minimum_participant_count_scenario": minimum_participant_count,
     }
 
 

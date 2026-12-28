@@ -53,3 +53,50 @@ def test_cluster_plan_cli_rejects_invalid_icc() -> None:
 
     assert result.exit_code != 0
     assert "icc" in result.output
+
+
+def test_cluster_sensitivity_cli_returns_the_requested_scenario_grid() -> None:
+    result = CliRunner().invoke(
+        decide_cli.app,
+        [
+            "abtest-cluster-sensitivity",
+            "--baseline-mean",
+            "50",
+            "--sd",
+            "10",
+            "--mde-relative",
+            "0.10",
+            "--cluster-sizes",
+            "8,12",
+            "--iccs",
+            "0.02,0.10",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["scenario_count"] == 4
+    assert report["maximum_cluster_count_scenario"]["clusters_per_arm"] >= 2
+    assert report["minimum_participant_count_scenario"]["total_individuals"] > 0
+
+
+def test_cluster_sensitivity_cli_rejects_empty_values_and_bad_numbers() -> None:
+    base = [
+        "abtest-cluster-sensitivity",
+        "--baseline-mean",
+        "50",
+        "--sd",
+        "10",
+        "--mde-relative",
+        "0.10",
+        "--cluster-sizes",
+        "8,,12",
+        "--iccs",
+        "0.02,0.10",
+    ]
+    empty = CliRunner().invoke(decide_cli.app, base)
+    bad_number = CliRunner().invoke(decide_cli.app, [*base[:8], "eight", *base[9:]])
+
+    assert empty.exit_code != 0
+    assert "comma-separated list" in empty.output
+    assert bad_number.exit_code != 0

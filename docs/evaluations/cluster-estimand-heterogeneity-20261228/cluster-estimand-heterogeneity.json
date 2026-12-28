@@ -1,0 +1,653 @@
+{
+  "protocol": {
+    "assignment": "complete randomization of half the clusters to each arm",
+    "cluster_counts": [
+      20,
+      40,
+      80,
+      200
+    ],
+    "effect_function": "cluster ATE = 2 + 0.5 * cluster size",
+    "estimand_for_coverage": "row-weighted ATE across all rows",
+    "limits": [
+      "Synthetic randomized data only; no confounding or nuisance-model stress test.",
+      "Effects depend only on the two fixed cluster-size values in each profile.",
+      "Each profile has equal numbers of small and large clusters; arbitrary size distributions are not tested.",
+      "Coverage is conditional on successful estimates and is not adjusted across scenarios.",
+      "The cluster method uses grouped cross-fitting and CR1 with a t reference; no alternative small-sample correction is tested."
+    ],
+    "replicates_per_scenario": 500,
+    "seed": 20261228,
+    "size_profiles": [
+      "equal",
+      "moderate",
+      "severe"
+    ]
+  },
+  "scenarios": [
+    {
+      "protocol": {
+        "cluster_effects": [
+          4.0,
+          4.0
+        ],
+        "cluster_sizes": [
+          4,
+          4
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 20,
+        "row_minus_cluster_ate": 0.0,
+        "row_weighted_ate": 4.0,
+        "sample_size": 80,
+        "size_profile": "equal"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": 0.006600059881892742,
+          "bias_vs_cluster_weighted_ate": 0.006600059881892742,
+          "coverage": 0.954,
+          "coverage_wilson_95": [
+            0.9319222072317267,
+            0.9691548916291838
+          ],
+          "covered": 477,
+          "failures": 0,
+          "mean_interval_width": 5.7340229156843305,
+          "replicates": 500,
+          "rmse": 1.3983771564932845,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": 0.006600059881892761,
+          "bias_vs_cluster_weighted_ate": 0.006600059881892761,
+          "coverage": 0.626,
+          "coverage_wilson_95": [
+            0.5827786661985682,
+            0.6673000000051207
+          ],
+          "covered": 313,
+          "failures": 0,
+          "mean_interval_width": 2.5548824123840315,
+          "replicates": 500,
+          "rmse": 1.3983771564932845,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          3.0,
+          5.0
+        ],
+        "cluster_sizes": [
+          2,
+          6
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 20,
+        "row_minus_cluster_ate": 0.5,
+        "row_weighted_ate": 4.5,
+        "sample_size": 80,
+        "size_profile": "moderate"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": -0.004820681966768894,
+          "bias_vs_cluster_weighted_ate": 0.49517931803323106,
+          "coverage": 0.958,
+          "coverage_wilson_95": [
+            0.9366484142456699,
+            0.9723676898915483
+          ],
+          "covered": 479,
+          "failures": 0,
+          "mean_interval_width": 6.337049446969055,
+          "replicates": 500,
+          "rmse": 1.526483391412366,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": -0.0047607731201151785,
+          "bias_vs_cluster_weighted_ate": 0.49523922687988475,
+          "coverage": 0.574,
+          "coverage_wilson_95": [
+            0.5302541759784422,
+            0.616617421633248
+          ],
+          "covered": 287,
+          "failures": 0,
+          "mean_interval_width": 2.5663611100432826,
+          "replicates": 500,
+          "rmse": 1.5235229919204498,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          2.5,
+          5.5
+        ],
+        "cluster_sizes": [
+          1,
+          7
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 20,
+        "row_minus_cluster_ate": 1.125,
+        "row_weighted_ate": 5.125,
+        "sample_size": 80,
+        "size_profile": "severe"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": -0.055590275243030125,
+          "bias_vs_cluster_weighted_ate": 1.0694097247569698,
+          "coverage": 0.926,
+          "coverage_wilson_95": [
+            0.8996652466777695,
+            0.945838815248988
+          ],
+          "covered": 463,
+          "failures": 0,
+          "mean_interval_width": 7.253134115685038,
+          "replicates": 500,
+          "rmse": 1.7885756097955725,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": -0.0643506091612383,
+          "bias_vs_cluster_weighted_ate": 1.0606493908387618,
+          "coverage": 0.528,
+          "coverage_wilson_95": [
+            0.48419577166421596,
+            0.5713772652699372
+          ],
+          "covered": 264,
+          "failures": 0,
+          "mean_interval_width": 2.578286710998302,
+          "replicates": 500,
+          "rmse": 1.7806648352956231,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          4.0,
+          4.0
+        ],
+        "cluster_sizes": [
+          4,
+          4
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 40,
+        "row_minus_cluster_ate": 0.0,
+        "row_weighted_ate": 4.0,
+        "sample_size": 160,
+        "size_profile": "equal"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": -0.09192327987730305,
+          "bias_vs_cluster_weighted_ate": -0.09192327987730305,
+          "coverage": 0.94,
+          "coverage_wilson_95": [
+            0.9156389368747802,
+            0.9576516435190539
+          ],
+          "covered": 470,
+          "failures": 0,
+          "mean_interval_width": 3.876069208721491,
+          "replicates": 500,
+          "rmse": 0.9520657115412561,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": -0.09192327987730306,
+          "bias_vs_cluster_weighted_ate": -0.09192327987730306,
+          "coverage": 0.672,
+          "coverage_wilson_95": [
+            0.6296734167218158,
+            0.7117038101594103
+          ],
+          "covered": 336,
+          "failures": 0,
+          "mean_interval_width": 1.8428893298522542,
+          "replicates": 500,
+          "rmse": 0.9520657115412561,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          3.0,
+          5.0
+        ],
+        "cluster_sizes": [
+          2,
+          6
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 40,
+        "row_minus_cluster_ate": 0.5,
+        "row_weighted_ate": 4.5,
+        "sample_size": 160,
+        "size_profile": "moderate"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": -0.04679887445252664,
+          "bias_vs_cluster_weighted_ate": 0.4532011255474733,
+          "coverage": 0.952,
+          "coverage_wilson_95": [
+            0.92957280316411,
+            0.9675347930586469
+          ],
+          "covered": 476,
+          "failures": 0,
+          "mean_interval_width": 4.390318809431923,
+          "replicates": 500,
+          "rmse": 1.061280924848883,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": -0.04540426945321587,
+          "bias_vs_cluster_weighted_ate": 0.45459573054678415,
+          "coverage": 0.646,
+          "coverage_wilson_95": [
+            0.6031159977821284,
+            0.6866576948030984
+          ],
+          "covered": 323,
+          "failures": 0,
+          "mean_interval_width": 1.8870838920859092,
+          "replicates": 500,
+          "rmse": 1.060624167137949,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          2.5,
+          5.5
+        ],
+        "cluster_sizes": [
+          1,
+          7
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 40,
+        "row_minus_cluster_ate": 1.125,
+        "row_weighted_ate": 5.125,
+        "sample_size": 160,
+        "size_profile": "severe"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": 0.05104308476412299,
+          "bias_vs_cluster_weighted_ate": 1.176043084764123,
+          "coverage": 0.946,
+          "coverage_wilson_95": [
+            0.9225734384893529,
+            0.9626256498189425
+          ],
+          "covered": 473,
+          "failures": 0,
+          "mean_interval_width": 4.848637259709318,
+          "replicates": 500,
+          "rmse": 1.1963096839759901,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": 0.04541451349418396,
+          "bias_vs_cluster_weighted_ate": 1.170414513494184,
+          "coverage": 0.578,
+          "coverage_wilson_95": [
+            0.534276977868969,
+            0.6205336250190289
+          ],
+          "covered": 289,
+          "failures": 0,
+          "mean_interval_width": 1.876410426872167,
+          "replicates": 500,
+          "rmse": 1.1935707928244108,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          4.0,
+          4.0
+        ],
+        "cluster_sizes": [
+          4,
+          4
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 80,
+        "row_minus_cluster_ate": 0.0,
+        "row_weighted_ate": 4.0,
+        "sample_size": 320,
+        "size_profile": "equal"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": 0.04350812203185915,
+          "bias_vs_cluster_weighted_ate": 0.04350812203185915,
+          "coverage": 0.938,
+          "coverage_wilson_95": [
+            0.9133402868983618,
+            0.9559807908573184
+          ],
+          "covered": 469,
+          "failures": 0,
+          "mean_interval_width": 2.6846841321892465,
+          "replicates": 500,
+          "rmse": 0.6607665200485067,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": 0.043508122031859164,
+          "bias_vs_cluster_weighted_ate": 0.043508122031859164,
+          "coverage": 0.682,
+          "coverage_wilson_95": [
+            0.6399250012484168,
+            0.7212997388235782
+          ],
+          "covered": 341,
+          "failures": 0,
+          "mean_interval_width": 1.3158209895944906,
+          "replicates": 500,
+          "rmse": 0.6607665200485067,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          3.0,
+          5.0
+        ],
+        "cluster_sizes": [
+          2,
+          6
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 80,
+        "row_minus_cluster_ate": 0.5,
+        "row_weighted_ate": 4.5,
+        "sample_size": 320,
+        "size_profile": "moderate"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": 0.024462482483506028,
+          "bias_vs_cluster_weighted_ate": 0.524462482483506,
+          "coverage": 0.948,
+          "coverage_wilson_95": [
+            0.9248988560621544,
+            0.9642697348842947
+          ],
+          "covered": 474,
+          "failures": 0,
+          "mean_interval_width": 3.0242567718199442,
+          "replicates": 500,
+          "rmse": 0.7350758937605044,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": 0.02461122336918173,
+          "bias_vs_cluster_weighted_ate": 0.5246112233691818,
+          "coverage": 0.638,
+          "coverage_wilson_95": [
+            0.5949717262107974,
+            0.6789239558218143
+          ],
+          "covered": 319,
+          "failures": 0,
+          "mean_interval_width": 1.3419839277261385,
+          "replicates": 500,
+          "rmse": 0.734638305724086,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          2.5,
+          5.5
+        ],
+        "cluster_sizes": [
+          1,
+          7
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 80,
+        "row_minus_cluster_ate": 1.125,
+        "row_weighted_ate": 5.125,
+        "sample_size": 320,
+        "size_profile": "severe"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": 0.0350279001188389,
+          "bias_vs_cluster_weighted_ate": 1.1600279001188387,
+          "coverage": 0.968,
+          "coverage_wilson_95": [
+            0.9486551309545582,
+            0.9802084863734289
+          ],
+          "covered": 484,
+          "failures": 0,
+          "mean_interval_width": 3.3864119492065123,
+          "replicates": 500,
+          "rmse": 0.8031710669182309,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": 0.03480891589328572,
+          "bias_vs_cluster_weighted_ate": 1.159808915893286,
+          "coverage": 0.598,
+          "coverage_wilson_95": [
+            0.5544343695956807,
+            0.640071259673855
+          ],
+          "covered": 299,
+          "failures": 0,
+          "mean_interval_width": 1.3500925243022825,
+          "replicates": 500,
+          "rmse": 0.8029364107954955,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          4.0,
+          4.0
+        ],
+        "cluster_sizes": [
+          4,
+          4
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 200,
+        "row_minus_cluster_ate": 0.0,
+        "row_weighted_ate": 4.0,
+        "sample_size": 800,
+        "size_profile": "equal"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": -0.022739565979443634,
+          "bias_vs_cluster_weighted_ate": -0.022739565979443634,
+          "coverage": 0.95,
+          "coverage_wilson_95": [
+            0.9272318388284524,
+            0.9659062547561506
+          ],
+          "covered": 475,
+          "failures": 0,
+          "mean_interval_width": 1.683761903532322,
+          "replicates": 500,
+          "rmse": 0.42908665073720453,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": -0.022739565979443658,
+          "bias_vs_cluster_weighted_ate": -0.022739565979443658,
+          "coverage": 0.654,
+          "coverage_wilson_95": [
+            0.6112729349259212,
+            0.6943787682119209
+          ],
+          "covered": 327,
+          "failures": 0,
+          "mean_interval_width": 0.8402339110946778,
+          "replicates": 500,
+          "rmse": 0.42908665073720464,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          3.0,
+          5.0
+        ],
+        "cluster_sizes": [
+          2,
+          6
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 200,
+        "row_minus_cluster_ate": 0.5,
+        "row_weighted_ate": 4.5,
+        "sample_size": 800,
+        "size_profile": "moderate"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": -0.00655088563127962,
+          "bias_vs_cluster_weighted_ate": 0.49344911436872035,
+          "coverage": 0.944,
+          "coverage_wilson_95": [
+            0.920255206353293,
+            0.9609743793168485
+          ],
+          "covered": 472,
+          "failures": 0,
+          "mean_interval_width": 1.899597472796674,
+          "replicates": 500,
+          "rmse": 0.47796842940144724,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": -0.006609258250421503,
+          "bias_vs_cluster_weighted_ate": 0.49339074174957853,
+          "coverage": 0.646,
+          "coverage_wilson_95": [
+            0.6031159977821284,
+            0.6866576948030984
+          ],
+          "covered": 323,
+          "failures": 0,
+          "mean_interval_width": 0.8557164493847307,
+          "replicates": 500,
+          "rmse": 0.47802184347910803,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    },
+    {
+      "protocol": {
+        "cluster_effects": [
+          2.5,
+          5.5
+        ],
+        "cluster_sizes": [
+          1,
+          7
+        ],
+        "cluster_weighted_ate": 4.0,
+        "clusters": 200,
+        "row_minus_cluster_ate": 1.125,
+        "row_weighted_ate": 5.125,
+        "sample_size": 800,
+        "size_profile": "severe"
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": -0.006723964779767162,
+          "bias_vs_cluster_weighted_ate": 1.118276035220233,
+          "coverage": 0.932,
+          "coverage_wilson_95": [
+            0.9064790772661258,
+            0.9509334925750932
+          ],
+          "covered": 466,
+          "failures": 0,
+          "mean_interval_width": 2.1158085472801904,
+          "replicates": 500,
+          "rmse": 0.5582267492305215,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "iid_standard_error": {
+          "bias": -0.006736993362817613,
+          "bias_vs_cluster_weighted_ate": 1.1182630066371821,
+          "coverage": 0.57,
+          "coverage_wilson_95": [
+            0.5262342399257419,
+            0.6126983524096407
+          ],
+          "covered": 285,
+          "failures": 0,
+          "mean_interval_width": 0.859981366912447,
+          "replicates": 500,
+          "rmse": 0.5581704508271762,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      }
+    }
+  ]
+}

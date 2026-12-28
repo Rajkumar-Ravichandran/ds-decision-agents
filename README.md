@@ -242,6 +242,23 @@ python3 -m experiments.evaluate_cluster_size_imbalance \
   --markdown-out docs/evaluations/cluster-size-imbalance-20261228/cluster-size-imbalance.md
 ```
 
+The [estimand study](docs/evaluations/cluster-estimand-heterogeneity-20261228/cluster-estimand-heterogeneity.md)
+adds treatment-effect heterogeneity tied to cluster size. The effect is `2 + 0.5 × cluster size`.
+This separates the row-weighted ATE from the cluster-weighted ATE: they are 5.125 and 4.0 in the
+severe 1/7 profile. AIPW coverage is scored against the row-weighted target. In 500 replicates,
+cluster-robust coverage ranged from 92.6% to 96.8%. One interval did not include 95%: 20 clusters
+with the severe profile had 92.6% coverage and a pointwise Wilson interval of 90.0% to 94.6%.
+The interval is not adjusted for the 12 scenarios. This is evidence for more study, not a general
+validity claim. Reproduce the report with:
+
+```bash
+python3 -m experiments.evaluate_cluster_estimands \
+  --replicates 500 --clusters 20 40 80 200 \
+  --size-profiles equal moderate severe --seed 20261228 \
+  --json-out docs/evaluations/cluster-estimand-heterogeneity-20261228/cluster-estimand-heterogeneity.json \
+  --markdown-out docs/evaluations/cluster-estimand-heterogeneity-20261228/cluster-estimand-heterogeneity.md
+```
+
 ```python
 from dsal.causal.estimators import cross_fitted_aipw
 

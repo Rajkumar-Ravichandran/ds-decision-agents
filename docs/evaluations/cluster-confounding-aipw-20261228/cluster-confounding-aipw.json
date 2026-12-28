@@ -1,0 +1,240 @@
+{
+  "protocol": {
+    "adjusted_model_covariate": "linear z only",
+    "assignment": "Bernoulli cluster treatment with logit propensity depending on pre-treatment z",
+    "cluster_shock_sd": 1.5,
+    "estimand": "row-weighted average treatment effect; all clusters have equal size",
+    "folds": 2,
+    "individual_noise_sd": 0.8,
+    "interval": "CR1 cluster-robust standard error with t reference and clusters minus one degrees of freedom",
+    "limits": [
+      "Synthetic data only; no real customer or experiment data are used.",
+      "The observed covariate z is the only treatment confounder; cluster shocks are independent of treatment conditional on z.",
+      "The study tests a parametric linear nuisance model and one omitted quadratic term, not flexible machine-learning nuisance models.",
+      "AIPW intervals use CR1 with a t reference; this study does not test CR2 or wild-cluster-bootstrap inference.",
+      "Coverage is conditional on successful estimates and describes these simulation designs only."
+    ],
+    "n_clusters": 60,
+    "outcome": "constant treatment effect plus pre-treatment z terms, cluster shock, and individual noise",
+    "replicates_per_scenario": 500,
+    "rows_per_cluster": 4,
+    "seed": 20261229,
+    "true_average_treatment_effect": 2.0
+  },
+  "scenarios": [
+    {
+      "outcome_quadratic": 0.0,
+      "propensity_quadratic": 0.0,
+      "propensity_support": {
+        "median": 0.5005570308285848,
+        "p05": 0.2563423260370738,
+        "p95": 0.7436926444141162,
+        "share_below_005_or_above_095": 0.0
+      },
+      "results": {
+        "unadjusted_clustered_aipw": {
+          "bias": 0.4807329672512361,
+          "bias_mc_95": [
+            0.44063335632257716,
+            0.520832578179895
+          ],
+          "bias_mc_se": 0.020459361113244704,
+          "coverage": 0.816,
+          "coverage_wilson_95": [
+            0.7796708962064596,
+            0.8475105206218394
+          ],
+          "covered": 408,
+          "failures": 0,
+          "mean_interval_width": 1.8257342049431113,
+          "replicates": 500,
+          "rmse": 0.6633086226833559,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "z_adjusted_clustered_aipw": {
+          "bias": -0.12534213072918118,
+          "bias_mc_95": [
+            -0.24031799948516258,
+            -0.010366261973199786
+          ],
+          "bias_mc_se": 0.05866223546090458,
+          "coverage": 0.958,
+          "coverage_wilson_95": [
+            0.9366484142456699,
+            0.9723676898915483
+          ],
+          "covered": 479,
+          "failures": 0,
+          "mean_interval_width": 2.9306549775659176,
+          "replicates": 500,
+          "rmse": 1.3163959611385043,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      },
+      "scenario": "both_nuisance_models_correct"
+    },
+    {
+      "outcome_quadratic": 0.35,
+      "propensity_quadratic": 0.0,
+      "propensity_support": {
+        "median": 0.49829471662274083,
+        "p05": 0.255225659686762,
+        "p95": 0.7444205569172874,
+        "share_below_005_or_above_095": 0.0
+      },
+      "results": {
+        "unadjusted_clustered_aipw": {
+          "bias": 0.4587541600232406,
+          "bias_mc_95": [
+            0.4174290046049313,
+            0.5000793154415498
+          ],
+          "bias_mc_se": 0.02108465040392416,
+          "coverage": 0.874,
+          "coverage_wilson_95": [
+            0.8420322822801359,
+            0.900264711054623
+          ],
+          "covered": 437,
+          "failures": 0,
+          "mean_interval_width": 1.8977915238003276,
+          "replicates": 500,
+          "rmse": 0.6574892076557781,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "z_adjusted_clustered_aipw": {
+          "bias": -0.010650741433079411,
+          "bias_mc_95": [
+            -0.14683737826143317,
+            0.12553589539527438
+          ],
+          "bias_mc_se": 0.06948425476313677,
+          "coverage": 0.968,
+          "coverage_wilson_95": [
+            0.9486551309545582,
+            0.9802084863734289
+          ],
+          "covered": 484,
+          "failures": 0,
+          "mean_interval_width": 3.17480204443732,
+          "replicates": 500,
+          "rmse": 1.5521972189858264,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      },
+      "scenario": "propensity_model_correct"
+    },
+    {
+      "outcome_quadratic": 0.0,
+      "propensity_quadratic": 0.15,
+      "propensity_support": {
+        "median": 0.4624166088102766,
+        "p05": 0.3085997779935134,
+        "p95": 0.7869122600666695,
+        "share_below_005_or_above_095": 0.0019
+      },
+      "results": {
+        "unadjusted_clustered_aipw": {
+          "bias": 0.42105242116139724,
+          "bias_mc_95": [
+            0.3824667067395694,
+            0.4596381355832251
+          ],
+          "bias_mc_se": 0.01968695074306827,
+          "coverage": 0.846,
+          "coverage_wilson_95": [
+            0.811734636678946,
+            0.8749893197216598
+          ],
+          "covered": 423,
+          "failures": 0,
+          "mean_interval_width": 1.8299375761257897,
+          "replicates": 500,
+          "rmse": 0.6088395356054933,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "z_adjusted_clustered_aipw": {
+          "bias": -0.0781434062066897,
+          "bias_mc_95": [
+            -0.21336082377910498,
+            0.057074011365725555
+          ],
+          "bias_mc_se": 0.06898974605604644,
+          "coverage": 0.964,
+          "coverage_wilson_95": [
+            0.9438156730319722,
+            0.9771089390197072
+          ],
+          "covered": 482,
+          "failures": 0,
+          "mean_interval_width": 2.9186804186126203,
+          "replicates": 500,
+          "rmse": 1.5430940792160386,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      },
+      "scenario": "outcome_model_correct"
+    },
+    {
+      "outcome_quadratic": 0.35,
+      "propensity_quadratic": 0.15,
+      "propensity_support": {
+        "median": 0.4622767210382335,
+        "p05": 0.3078147565406148,
+        "p95": 0.7906655094704694,
+        "share_below_005_or_above_095": 0.0019333333333333333
+      },
+      "results": {
+        "unadjusted_clustered_aipw": {
+          "bias": 0.5269123453497333,
+          "bias_mc_95": [
+            0.48545927625438295,
+            0.5683654144450837
+          ],
+          "bias_mc_se": 0.021149913683275248,
+          "coverage": 0.808,
+          "coverage_wilson_95": [
+            0.771179624871567,
+            0.8401237814041169
+          ],
+          "covered": 404,
+          "failures": 0,
+          "mean_interval_width": 1.9150864641213423,
+          "replicates": 500,
+          "rmse": 0.707706666097009,
+          "success_rate": 1.0,
+          "successful": 500
+        },
+        "z_adjusted_clustered_aipw": {
+          "bias": 0.28922697078183257,
+          "bias_mc_95": [
+            0.10352040934466178,
+            0.47493353221900336
+          ],
+          "bias_mc_se": 0.09474998668444955,
+          "coverage": 0.966,
+          "coverage_wilson_95": [
+            0.9462286344983655,
+            0.9786654801914678
+          ],
+          "covered": 483,
+          "failures": 0,
+          "mean_interval_width": 3.7707692692885915,
+          "replicates": 500,
+          "rmse": 2.1362243957512086,
+          "success_rate": 1.0,
+          "successful": 500
+        }
+      },
+      "scenario": "both_nuisance_models_misspecified"
+    }
+  ],
+  "schema_version": 1,
+  "study": "clustered AIPW with observed confounding and nuisance misspecification"
+}

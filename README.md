@@ -310,6 +310,23 @@ uv run python experiments.evaluate_few_treated_clusters.py \
   --markdown-out docs/evaluations/few-treated-clusters-20261228/few-treated-clusters.md
 ```
 
+### Separate confounding adjustment from clustered standard errors
+
+The [clustered confounding study](docs/evaluations/cluster-confounding-aipw-20261228/cluster-confounding-aipw.md)
+uses cluster-level observational treatment. A measured pre-treatment variable predicts both
+treatment and outcome. It compares AIPW with and without that variable across four designs: both
+nuisance models correct, only the propensity model correct, only the outcome model correct, and
+neither correct. This separates the effect of adjustment from the effect of clustered standard
+errors. The study uses synthetic data and a linear nuisance model with one optional quadratic term.
+Its results do not establish performance with real data or flexible machine-learning models.
+
+```bash
+uv run python experiments/evaluate_cluster_confounding.py \
+  --replicates 500 --clusters 60 --rows-per-cluster 4 --seed 20261229 \
+  --json-out docs/evaluations/cluster-confounding-aipw-20261228/cluster-confounding-aipw.json \
+  --markdown-out docs/evaluations/cluster-confounding-aipw-20261228/cluster-confounding-aipw.md
+```
+
 ### Evaluate a fixed treatment policy
 
 `cross_fitted_policy_value` estimates the mean outcome under a precomputed binary treatment rule.

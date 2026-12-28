@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 from functools import lru_cache
-from itertools import chain, combinations
+from itertools import chain, combinations, product
 from typing import Literal
 
 import numpy as np
@@ -30,6 +30,8 @@ class RandomizationTestResult:
     estimand: str
     assignment_mechanism: str
     method: str
+    block_column: str | None = None
+    blocks: int | None = None
 
     def to_dict(self) -> dict[str, str | float | int]:
         return asdict(self)
@@ -44,26 +46,30 @@ def cluster_randomization_test(
     null_effect: float = 0.0,
     alternative: Alternative = "two-sided",
     max_assignments: int = MAX_EXACT_ASSIGNMENTS,
+    block: str | None = None,
 ) -> RandomizationTestResult:
-    """Test a sharp additive-effect null under complete cluster randomization.
+    """Test a sharp additive-effect null under complete or blocked randomization.
 
-    The test enumerates all assignments that treat the observed number of clusters.
-    It imputes untreated outcomes under the sharp null ``Y(1) - Y(0) = null_effect``
-    and uses a row-weighted difference in means as the test statistic. Treatment must
-    be constant within each cluster. This is a design-based test for a known fixed-count
-    randomization scheme; it is not a general replacement for observational inference.
+    Without ``block``, the test enumerates all assignments that treat the observed
+    number of clusters. With ``block``, it preserves each block's observed treated
+    cluster count. It imputes untreated outcomes under the sharp null
+    ``Y(1) - Y(0) = null_effect`` and uses a row-weighted difference in means as the
+    test statistic. Treatment and block membership must be constant within clusters.
+    This is a design-based test for a known fixed-count randomization scheme; it does
+    not support covariate-constrained rerandomization or observational inference.
     """
     if not isinstance(df, pd.DataFrame) or df.empty:
         raise ValueError("df must be a non-empty pandas DataFrame")
-    if any(not isinstance(name, str) or not name.strip() for name in (treatment, outcome, cluster)):
+    names = (treatment, outcome, cluster) + ((block,) if block is not None else ())
+    if any(not isinstance(name, str) or not name.strip() for name in names):
         raise ValueError("treatment, outcome, and cluster must be non-empty column names")
-    if len({treatment, outcome, cluster}) != 3:
-        raise ValueError("treatment, outcome, and cluster must name different columns")
-    missing = [name for name in (treatment, outcome, cluster) if name not in df.columns]
+    if len(set(names)) != len(names):
+        raise ValueError("treatment, outcome, cluster, and block must name different columns")
+    missing = [name for name in names if name not in df.columns]
     if missing:
         raise KeyError(f"Unknown columns: {missing}")
-    if df[[treatment, outcome, cluster]].isna().any().any():
-        raise ValueError("treatment, outcome, and cluster values must not be missing")
+    if df[list(names)].isna().any().any():
+        raise ValueError("treatment, outcome, cluster, and block values must not be missing")
     try:
         null_effect = float(null_effect)
     except (TypeError, ValueError) as exc:
@@ -97,6 +103,19 @@ def cluster_randomization_test(
 
     cluster_codes, cluster_labels = pd.factorize(df[cluster], sort=False)
     n_clusters = len(cluster_labels)
+    cluster_block_codes: np.ndarray | None = None
+    if block is not None:
+        row_block_codes, block_labels = pd.factorize(df[block], sort=False)
+        cluster_block_codes = np.full(n_clusters, -1, dtype=np.int64)
+        for cluster_code, block_code in zip(cluster_codes, row_block_codes, strict=True):
+            prior = cluster_block_codes[cluster_code]
+            if prior not in (-1, block_code):
+                raise ValueError("each cluster must belong to exactly one block")
+            cluster_block_codes[cluster_code] = block_code
+        if np.any(cluster_block_codes < 0):
+            raise ValueError("each cluster must belong to exactly one block")
+    else:
+        block_labels = None
     treatment_by_cluster = np.empty(n_clusters, dtype=np.int8)
     outcome_sum_by_cluster = np.bincount(
         cluster_codes,
@@ -119,7 +138,20 @@ def cluster_randomization_test(
     control_clusters = n_clusters - treated_clusters
     if treated_clusters < 1 or control_clusters < 1:
         raise ValueError("at least one treated and one control cluster are required")
-    n_assignments = math.comb(n_clusters, treated_clusters)
+    if cluster_block_codes is None:
+        blocks = [(np.arange(n_clusters), treated_clusters)]
+    else:
+        blocks = [
+            (
+                np.flatnonzero(cluster_block_codes == block_code),
+                int(treatment_by_cluster[cluster_block_codes == block_code].sum()),
+            )
+            for block_code in range(len(block_labels))
+        ]
+    n_assignments = math.prod(
+        math.comb(len(indices), block_treated_count)
+        for indices, block_treated_count in blocks
+    )
     if n_assignments > max_assignments:
         raise ValueError(
             f"exact test needs {n_assignments} assignments, above max_assignments="
@@ -132,7 +164,20 @@ def cluster_randomization_test(
             size_by_cluster,
             np.flatnonzero(treatment_by_cluster),
         )
-        assignment_indices = _assignment_indices(n_clusters, treated_clusters)
+        if cluster_block_codes is None:
+            assignment_indices = _assignment_indices(n_clusters, treated_clusters)
+        else:
+            assignment_indices = np.empty(
+                (n_assignments, treated_clusters), dtype=np.int32
+            )
+            assignment_options = [
+                combinations(indices.tolist(), block_treated_count)
+                for indices, block_treated_count in blocks
+            ]
+            for row_index, selected_by_block in enumerate(product(*assignment_options)):
+                assignment_indices[row_index] = tuple(
+                    chain.from_iterable(selected_by_block)
+                )
         permuted = _differences_in_means(
             outcome_sum_by_cluster,
             size_by_cluster,
@@ -160,8 +205,12 @@ def cluster_randomization_test(
         estimand="row-weighted difference in means",
         assignment_mechanism=(
             "complete randomization across all allocations with the observed treated-cluster count"
+            if cluster_block_codes is None
+            else "blocked complete randomization with fixed treated-cluster counts per block"
         ),
         method="exact fixed-count cluster randomization test of a sharp additive-effect null",
+        block_column=block,
+        blocks=None if cluster_block_codes is None else len(blocks),
     )
 
 

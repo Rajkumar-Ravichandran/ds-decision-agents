@@ -416,6 +416,15 @@ For grouped data, add `cluster="site_id"`. Do not also include the cluster ident
 covariate. Clustered inference requires at least two clusters and can remain unreliable when the
 number of independent clusters is small.
 
+### Plan a budget-constrained treatment allocation
+
+`allocate_treatment` uses a mixed-integer optimizer to choose a treatment subset from estimated
+incremental benefits and unit costs. It maximizes total estimated net benefit under a budget and
+optional treatment-count limit. It does not estimate causal effects. Estimate benefits on separate
+training data, freeze the allocation before outcomes, then evaluate the policy on an independent
+cohort with `cross_fitted_policy_value`. The function does not model interference or fairness
+constraints. See the [workflow and limits](docs/causal-budgeted-allocation.md).
+
 The reported lift is an estimate of outcome change against the stated baseline. It is not a
 recommendation to treat any person or account. Review overlap and policy-weight diagnostics before
 you use the estimate.

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from itertools import combinations
+from itertools import combinations, product
 
 import numpy as np
 import pandas as pd
@@ -82,6 +82,112 @@ def test_exact_p_values_are_super_uniform_over_every_fixed_count_assignment() ->
 
     for rank, p_value in enumerate(sorted(p_values), start=1):
         assert p_value + 1e-12 >= rank / len(p_values)
+
+
+def test_blocked_exact_p_values_preserve_all_within_block_allocations() -> None:
+    blocks = {
+        "north": ["n1", "n2", "n3"],
+        "south": ["s1", "s2", "s3"],
+    }
+    baseline = {"n1": 0.0, "n2": 2.0, "n3": 7.0, "s1": 1.0, "s2": 5.0, "s3": 9.0}
+    allocations = list(product(*(list(combinations(ids, 1)) for ids in blocks.values())))
+    p_values = []
+
+    for allocation in allocations:
+        treated_ids = {cluster for selected in allocation for cluster in selected}
+        data = pd.DataFrame(
+            [
+                {
+                    "site": cluster,
+                    "block": block,
+                    "treatment": int(cluster in treated_ids),
+                    "outcome": baseline[cluster] + 2.5 * int(cluster in treated_ids),
+                }
+                for block, clusters in blocks.items()
+                for cluster in clusters
+            ]
+        )
+
+        result = cluster_randomization_test(
+            data,
+            "treatment",
+            "outcome",
+            "site",
+            null_effect=2.5,
+            block="block",
+        )
+
+        assert result.assignments_enumerated == 9
+        assert result.treated_clusters == 2
+        assert result.control_clusters == 4
+        assert result.block_column == "block"
+        assert result.blocks == 2
+        assert "fixed treated-cluster counts per block" in result.assignment_mechanism
+        p_values.append(result.p_value)
+
+    for rank, p_value in enumerate(sorted(p_values), start=1):
+        assert p_value + 1e-12 >= rank / len(p_values)
+
+
+def test_blocked_test_accepts_matched_pairs_and_applies_assignment_limit() -> None:
+    data = pd.DataFrame(
+        {
+            "site": ["a1", "a2", "b1", "b2"],
+            "pair": ["a", "a", "b", "b"],
+            "treatment": [1, 0, 1, 0],
+            "outcome": [5.0, 0.0, 13.0, 8.0],
+        }
+    )
+
+    result = cluster_randomization_test(
+        data, "treatment", "outcome", "site", null_effect=3.0, block="pair"
+    )
+
+    assert result.statistic == pytest.approx(2.0)
+    assert result.p_value == pytest.approx(0.5)
+    assert result.assignments_enumerated == 4
+    with pytest.raises(ValueError, match="needs 4 assignments.*max_assignments=3"):
+        cluster_randomization_test(
+            data,
+            "treatment",
+            "outcome",
+            "site",
+            null_effect=3.0,
+            max_assignments=3,
+            block="pair",
+        )
+
+
+def test_blocked_test_uses_the_row_weighted_difference_with_unequal_cluster_sizes() -> None:
+    data = pd.DataFrame(
+        {
+            "site": ["a1", "a1", "a2", "b1", "b2", "b2"],
+            "block": ["a", "a", "a", "b", "b", "b"],
+            "treatment": [1, 1, 0, 1, 0, 0],
+            "outcome": [5.0, 7.0, 0.0, 13.0, 8.0, 10.0],
+        }
+    )
+
+    result = cluster_randomization_test(
+        data, "treatment", "outcome", "site", null_effect=3.0, block="block"
+    )
+
+    assert result.statistic == pytest.approx(-2 / 3)
+    assert result.assignments_enumerated == 4
+
+
+def test_blocked_test_rejects_clusters_that_cross_blocks() -> None:
+    data = pd.DataFrame(
+        {
+            "site": ["a", "a", "b", "c"],
+            "block": ["x", "y", "x", "y"],
+            "treatment": [0, 0, 1, 1],
+            "outcome": [0.0, 1.0, 2.0, 3.0],
+        }
+    )
+
+    with pytest.raises(ValueError, match="each cluster must belong to exactly one block"):
+        cluster_randomization_test(data, "treatment", "outcome", "site", block="block")
 
 
 def test_result_is_invariant_to_row_order_and_cluster_labels() -> None:

@@ -320,10 +320,13 @@ They do not validate the test for other assignment mechanisms or heterogeneous e
 
 `dsal.causal.randomization.cluster_randomization_test` provides the exact test. Use it only when
 clusters were assigned with equal probability among all allocations with the observed treated
-count, and treatment is constant within each cluster. It tests a sharp constant-effect null; it
-does not test a weak average-effect null or correct observational confounding. It returns a
-p-value, not a confidence interval. It uses a row-weighted difference in means when cluster
-sizes differ. The function stops if exact enumeration needs more than 250,000 assignments.
+count. For blocked assignment, pass the block column; the test preserves each block's treated
+cluster count. A matched-pair design is supported when each pair is a block with one treated
+cluster. Treatment and block membership must be constant within each cluster. The test supports
+a sharp constant-additive-effect null; it does not test a weak average-effect null or correct
+observational confounding. It returns a p-value, not a confidence interval. It uses a row-weighted
+difference in means when cluster sizes differ. It does not support covariate-constrained
+rerandomization. The function stops if exact enumeration needs more than 250,000 assignments.
 
 ```python
 from dsal.causal.randomization import cluster_randomization_test
@@ -335,7 +338,18 @@ test = cluster_randomization_test(
     cluster="site_id",
     null_effect=0.0,
 )
+
+# For randomized assignment within blocks, such as matched pairs:
+blocked_test = cluster_randomization_test(
+    data,
+    treatment="assigned_treatment",
+    outcome="retained_revenue",
+    cluster="site_id",
+    null_effect=0.0,
+    block="pair_id",
+)
 print(test.to_dict())
+print(blocked_test.to_dict())
 ```
 
 ### Separate confounding adjustment from clustered standard errors

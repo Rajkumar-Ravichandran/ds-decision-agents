@@ -671,14 +671,20 @@ def test_hard_tools_and_conclude_schema(hard):
 
 def test_cross_fitted_aipw_is_available_and_recorded_in_hard_tier(hard):
     sc = _get(hard, "ambiguous_narrative")[0]
+    sc.data["site_id"] = np.arange(len(sc.data)) // 4
     tools = CausalTools(sc)
 
-    payload = json.loads(tools.aipw(sc.truth.required_adjustment))
+    aipw_tool = next(tool for tool in tools.tools() if tool.name == "aipw")
+    payload = json.loads(tools.aipw(sc.truth.required_adjustment, cluster="site_id"))
 
     assert payload["method"] == "aipw"
     assert payload["diagnostics"]["folds"] == 5
+    assert payload["diagnostics"]["cluster_column"] == "site_id"
+    assert payload["diagnostics"]["standard_error_type"] == "cluster-robust CR1"
+    assert aipw_tool.parameters["properties"]["cluster"]["type"] == "string"
     assert tools.results[-1]["tool"] == "aipw"
     assert tools.results[-1]["strategy"] == "aipw"
+    assert tools.results[-1]["cluster"] == "site_id"
 
 
 def test_ovb_sensitivity_is_available_only_in_hard_tier_and_records_limits(hard):

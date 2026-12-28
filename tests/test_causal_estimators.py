@@ -224,6 +224,70 @@ def test_cross_fitted_aipw_is_robust_when_propensity_model_is_correct():
     assert result.ci_low <= 4.0 <= result.ci_high
 
 
+def test_clustered_cross_fitted_aipw_uses_cluster_robust_inference():
+    rng = np.random.default_rng(903)
+    n_clusters = 240
+    rows_per_cluster = 8
+    cluster = np.repeat(np.arange(n_clusters), rows_per_cluster)
+    x_by_cluster = rng.normal(size=n_clusters)
+    treatment_by_cluster = rng.binomial(1, 0.5, size=n_clusters)
+    treatment = np.repeat(treatment_by_cluster, rows_per_cluster)
+    cluster_shock = rng.normal(0, 2.0, size=n_clusters)
+    outcome = (
+        1.0
+        + 2.5 * treatment
+        + 1.4 * np.repeat(x_by_cluster, rows_per_cluster)
+        + np.repeat(cluster_shock, rows_per_cluster)
+        + rng.normal(0, 0.4, size=len(cluster))
+    )
+    data = pd.DataFrame(
+        {
+            "cluster": cluster,
+            "treatment": treatment,
+            "outcome": outcome,
+            "x": np.repeat(x_by_cluster, rows_per_cluster),
+        }
+    )
+
+    clustered = E.cross_fitted_aipw(data, "treatment", "outcome", ["x"], seed=19, cluster="cluster")
+    row_iid = E.cross_fitted_aipw(data, "treatment", "outcome", ["x"], seed=19)
+
+    assert clustered.ci_low <= 2.5 <= clustered.ci_high
+    assert clustered.se > row_iid.se
+    assert clustered.diagnostics["cluster_column"] == "cluster"
+    assert clustered.diagnostics["n_clusters"] == n_clusters
+    assert clustered.diagnostics["standard_error_type"] == "cluster-robust CR1"
+    critical = stats.t.ppf(0.975, df=n_clusters - 1)
+    assert clustered.ci_low == pytest.approx(clustered.estimate - critical * clustered.se)
+    assert clustered.ci_high == pytest.approx(clustered.estimate + critical * clustered.se)
+
+
+def test_clustered_cross_fitted_aipw_validates_cluster_inputs():
+    rng = np.random.default_rng(904)
+    n_clusters = 40
+    cluster = np.repeat(np.arange(n_clusters), 4)
+    treatment = np.repeat(np.tile([0, 1], n_clusters // 2), 4)
+    data = pd.DataFrame(
+        {
+            "cluster": cluster,
+            "treatment": treatment,
+            "outcome": rng.normal(size=len(cluster)) + treatment,
+            "x": rng.normal(size=len(cluster)),
+        }
+    )
+
+    with pytest.raises(ValueError, match="Cluster identifiers must not be missing"):
+        missing_cluster = data.assign(cluster=data["cluster"].astype(float))
+        missing_cluster.loc[0, "cluster"] = np.nan
+        E.cross_fitted_aipw(missing_cluster, "treatment", "outcome", ["x"], cluster="cluster")
+    with pytest.raises(ValueError, match="model variables"):
+        E.cross_fitted_aipw(data, "treatment", "outcome", ["x", "cluster"], cluster="cluster")
+    with pytest.raises(ValueError, match="separate from treatment and outcome"):
+        E.cross_fitted_aipw(data, "treatment", "outcome", ["x"], cluster="treatment")
+    with pytest.raises(ValueError, match="at least folds clusters"):
+        E.cross_fitted_aipw(data, "treatment", "outcome", ["x"], folds=41, cluster="cluster")
+
+
 @pytest.mark.parametrize("folds", [1, 0, -2, True, 2.5])
 def test_cross_fitted_aipw_rejects_invalid_fold_counts(cross, folds):
     with pytest.raises(ValueError, match="folds must be"):

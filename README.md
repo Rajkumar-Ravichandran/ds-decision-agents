@@ -200,7 +200,42 @@ heterogeneous case, AIPW coverage was 94% with RMSE 0.112, compared with 75% and
 IPW. Linear regression adjustment had 71% coverage and RMSE 0.126. The mean AIPW clipped share
 was 0.127. This is one parametric simulation with correctly specified nuisance models, and its
 Wilson intervals remain wide at 100 repetitions. It does not establish reliable inference when
-positivity fails or performance on real data.
+positivity fails or performance on real data. The estimator uses iid-row inference by default.
+For repeated observations within independent users, sites, or other groups, pass a `cluster`
+column name. Cross-fitting then keeps each cluster in one held-out fold, and the confidence
+interval uses a CR1 cluster-robust standard error with a t reference distribution. It requires at
+least `folds` clusters in each treatment group. Do not include the cluster identifier as a model
+covariate. Cluster-robust intervals can remain unreliable with few independent clusters.
+
+```python
+from dsal.causal.estimators import cross_fitted_aipw
+
+estimate = cross_fitted_aipw(
+    data,
+    treatment="assigned_treatment",
+    outcome="retained_revenue",
+    covariates=["prior_spend", "account_age_days"],
+    cluster="site_id",
+)
+```
+
+The [clustered inference simulation](docs/evaluations/clustered-aipw-20261227/clustered-aipw.md)
+compares the iid and cluster-robust intervals over 100 seeded repetitions. In this one synthetic
+cluster-randomized design, the cluster interval covered the known effect in 94 of 100 runs
+(Wilson 95% interval 0.875–0.972). The iid interval covered it in 63 of 100 runs (0.532–0.718).
+Both methods had the same estimates. This result shows the cost of treating correlated rows as
+independent in this design. It does not validate inference for every cluster structure. The
+hard-tier `aipw` tool accepts the same optional `cluster` field. Standard-tier tool schemas remain
+unchanged.
+
+Reproduce the report with:
+
+```bash
+uv run python experiments/evaluate_clustered_aipw.py \
+  --replicates 100 --clusters 200 --rows-per-cluster 4 --seed 20261227 \
+  --json-out docs/evaluations/clustered-aipw-20261227/clustered-aipw.json \
+  --markdown-out docs/evaluations/clustered-aipw-20261227/clustered-aipw.md
+```
 
 ### Evaluate a fixed treatment policy
 

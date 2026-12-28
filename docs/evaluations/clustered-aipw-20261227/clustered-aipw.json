@@ -1,0 +1,55 @@
+{
+  "protocol": {
+    "assignment": "complete randomization of half the clusters to each arm",
+    "cluster_shock_sd": 3.0,
+    "clusters": 200,
+    "estimand": "row-weighted ATE; cluster sizes are equal",
+    "folds": 5,
+    "individual_noise_sd": 0.5,
+    "limits": [
+      "Synthetic randomized data only; no confounding or nuisance-model stress test.",
+      "The iid method is intentionally misspecified because rows within clusters share shocks.",
+      "The cluster method uses grouped cross-fitting and CR1 standard errors with a t reference.",
+      "Results do not establish finite-sample coverage for few clusters, unequal cluster sizes, or observational studies."
+    ],
+    "replicates": 100,
+    "rows_per_cluster": 4,
+    "sample_size": 800,
+    "seed": 20261227,
+    "true_average_treatment_effect": 2.0
+  },
+  "results": {
+    "cluster_robust_standard_error": {
+      "bias": -0.025226037473631075,
+      "coverage": 0.94,
+      "coverage_wilson_95": [
+        0.8752318455410406,
+        0.9722138760368118
+      ],
+      "covered": 94,
+      "failures": 0,
+      "mean_interval_width": 1.6774920522551187,
+      "mean_standard_error": 0.42533697234480206,
+      "replicates": 100,
+      "rmse": 0.450547712652732,
+      "success_rate": 1.0,
+      "successful": 100
+    },
+    "iid_standard_error": {
+      "bias": -0.025226037473631127,
+      "coverage": 0.63,
+      "coverage_wilson_95": [
+        0.5322052958094291,
+        0.7181763946567546
+      ],
+      "covered": 63,
+      "failures": 0,
+      "mean_interval_width": 0.8373028115557937,
+      "mean_standard_error": 0.2136015809883068,
+      "replicates": 100,
+      "rmse": 0.450547712652732,
+      "success_rate": 1.0,
+      "successful": 100
+    }
+  }
+}

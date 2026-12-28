@@ -544,33 +544,54 @@ def cross_fitted_aipw(
     folds: int = 5,
     seed: int = 0,
     clip: float = 0.01,
+    cluster: str | None = None,
 ) -> Estimate:
     """Cross-fitted AIPW ATE with logistic propensity and arm-specific linear outcome models.
 
     The influence-function standard error is appropriate for iid rows under unconfoundedness,
-    overlap, and correct specification of either the propensity or both outcome regressions.
-    Cross-fitting prevents each row from training the nuisance predictions used in its own score.
-    This parametric implementation does not make misspecified models correct. Propensity clipping
-    can introduce bias when it truncates true propensities, so the clipped share is reported.
+    overlap, and correct specification of either the propensity or both outcome regressions. Pass
+    ``cluster`` for repeated observations within independent groups. Clustered folds keep each
+    group in one held-out fold, and inference uses a CR1 standard error with a t reference
+    distribution. Cross-fitting prevents each row from training the nuisance predictions used in
+    its own score. This parametric implementation does not make misspecified models correct.
+    Propensity clipping can introduce bias when it truncates true propensities, so the clipped
+    share is reported.
     """
     clip = _validate_clip(clip)
     if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
         raise ValueError("folds must be an integer of at least 2")
     if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0:
         raise ValueError("seed must be a non-negative integer")
+    if cluster is not None:
+        if not isinstance(cluster, str) or not cluster.strip():
+            raise ValueError("cluster must name a column with cluster identifiers")
+        if cluster in (treatment, outcome):
+            raise ValueError("cluster must be separate from treatment and outcome")
+        _validate_covariates(covariates, {treatment, outcome, cluster})
+        if cluster not in df.columns:
+            raise KeyError(f"Unknown cluster column: {cluster}")
 
     t = _binary(df, treatment)
     y = _numeric(df, [outcome])[outcome].to_numpy()
     x = _numeric(df, covariates).to_numpy() if covariates else np.empty((len(t), 0))
-    arm_counts = np.bincount(t.astype(int), minlength=2)
-    if (arm_counts < folds).any():
-        raise ValueError("Each treatment group needs at least one observation per fold")
+    cluster_ids: np.ndarray | None = None
+    if cluster is None:
+        arm_counts = np.bincount(t.astype(int), minlength=2)
+        if (arm_counts < folds).any():
+            raise ValueError("Each treatment group needs at least one observation per fold")
 
-    rng = np.random.default_rng(seed)
-    fold_id = np.empty(len(t), dtype=int)
-    for arm in (0, 1):
-        indices = rng.permutation(np.flatnonzero(t == arm))
-        fold_id[indices] = np.arange(len(indices)) % folds
+        rng = np.random.default_rng(seed)
+        fold_id = np.empty(len(t), dtype=int)
+        for arm in (0, 1):
+            indices = rng.permutation(np.flatnonzero(t == arm))
+            fold_id[indices] = np.arange(len(indices)) % folds
+    else:
+        if df[cluster].isna().any():
+            raise ValueError("Cluster identifiers must not be missing")
+        cluster_ids, unique_clusters = pd.factorize(df[cluster], sort=False)
+        if len(unique_clusters) < max(2, folds):
+            raise ValueError("Clustered AIPW needs at least folds clusters")
+        fold_id = _clustered_policy_folds(t, cluster_ids, len(unique_clusters), folds, seed)
 
     design = np.column_stack((np.ones(len(t)), x))
     raw_e = np.empty(len(t), dtype=float)
@@ -609,8 +630,17 @@ def cross_fitted_aipw(
     if not np.isfinite(scores).all():
         raise ValueError("Cross-fitted AIPW scores must be finite")
     estimate = float(scores.mean())
-    se = float(scores.std(ddof=1) / np.sqrt(len(scores)))
-    lo, hi = _interval(estimate, se)
+    if cluster_ids is None:
+        se = float(scores.std(ddof=1) / np.sqrt(len(scores)))
+        lo, hi = _interval(estimate, se)
+    else:
+        n_clusters = int(cluster_ids.max()) + 1
+        centered_sums = np.bincount(cluster_ids, weights=scores - estimate, minlength=n_clusters)
+        se = float(
+            np.sqrt(n_clusters / (n_clusters - 1) * np.square(centered_sums).sum()) / len(scores)
+        )
+        critical = float(stats.t.ppf(0.975, df=n_clusters - 1))
+        lo, hi = estimate - critical * se, estimate + critical * se
     weights = np.where(t == 1, 1 / e, 1 / (1 - e))
     before = balance(df, treatment, covariates)
     after = balance(df, treatment, covariates, weights)
@@ -643,6 +673,9 @@ def cross_fitted_aipw(
             "max_weight": float(weights.max()),
             "max_abs_smd_before": max_abs_smd(before),
             "max_abs_smd_after": max_abs_smd(after),
+            "cluster_column": cluster,
+            "n_clusters": int(cluster_ids.max()) + 1 if cluster_ids is not None else None,
+            "standard_error_type": "cluster-robust CR1" if cluster_ids is not None else "iid",
         },
     )
 

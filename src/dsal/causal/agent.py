@@ -111,7 +111,9 @@ propensity model and separate linear outcome models for each treatment arm. Unde
 unconfoundedness and adequate overlap, it is consistent if the propensity model is correct or both \
 outcome models are correct. Clipping can invalidate the correct-propensity condition if it \
 truncates true values. It does not make those assumptions true; inspect its overlap and clipping \
-diagnostics.
+diagnostics. When rows repeat within independent groups, pass the cluster column to keep each group \
+in one cross-fitting fold and use cluster-robust inference. This does not fix unmeasured confounding, \
+poor overlap, or unreliable inference with few clusters.
 - ovb_sensitivity: for cross-sectional linear OLS only, report how strong omitted confounding \
   must be to reduce the estimate to zero or remove statistical significance. This uses classical \
   OLS standard errors, not the robust interval from regression_adjustment. It does not test \
@@ -385,13 +387,18 @@ class CausalTools:
         return self._estimate("ipw", est.ipw(df, self.t, self.y, covs), covs, sample, dropped)
 
     def aipw(
-        self, covariates: Any = None, subgroup_column: Any = None, subgroup_value: Any = None
+        self,
+        covariates: Any = None,
+        subgroup_column: Any = None,
+        subgroup_value: Any = None,
+        cluster: Any = None,
     ) -> str:
         df, sample, covs, dropped = self._subset_covariates(
             covariates, subgroup_column, subgroup_value
         )
-        estimate = est.cross_fitted_aipw(df, self.t, self.y, covs)
-        return self._estimate("aipw", estimate, covs, sample, dropped)
+        estimate = est.cross_fitted_aipw(df, self.t, self.y, covs, cluster=cluster)
+        metadata = {"cluster": cluster} if cluster is not None else {}
+        return self._estimate("aipw", estimate, covs, sample, dropped, **metadata)
 
     def ovb_sensitivity(
         self,
@@ -490,9 +497,20 @@ class CausalTools:
         if self.hard:
             sub = {"type": "object", "properties": dict(_SUBGROUP)}
             covs = {"type": "object", "properties": {"covariates": _COVARIATES, **_SUBGROUP}}
+            aipw_params = {
+                "type": "object",
+                "properties": {
+                    **covs["properties"],
+                    "cluster": {
+                        "type": "string",
+                        "description": "Optional cluster identifier for repeated observations within independent groups.",
+                    },
+                },
+            }
             panel = {"type": "object", "properties": {**_EXCLUDE, **_SUBGROUP}}
         else:
             sub = panel = empty
+            aipw_params = covs
         base = [
             Tool(
                 "describe_data",
@@ -613,8 +631,9 @@ class CausalTools:
                 "aipw",
                 "Cross-fitted augmented inverse-propensity weighting for an ATE with a logistic "
                 "propensity model, separate linear outcome models by treatment arm, overlap "
-                "diagnostics, and an influence-function standard error.",
-                covs,
+                "diagnostics, and an influence-function standard error. On hard-tier data, pass "
+                "cluster for repeated observations within independent groups.",
+                aipw_params,
                 self.aipw,
             ),
             Tool(

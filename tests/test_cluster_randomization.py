@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from dsal.causal.randomization import cluster_randomization_test
+
+
+def test_exact_two_sided_test_enumerates_all_fixed_count_assignments() -> None:
+    data = pd.DataFrame(
+        {
+            "site": ["a", "b", "c", "d"],
+            "treatment": [1, 1, 0, 0],
+            "outcome": [0.0, 0.0, 2.0, 2.0],
+        }
+    )
+
+    result = cluster_randomization_test(data, "treatment", "outcome", "site")
+
+    assert result.statistic == pytest.approx(-2.0)
+    assert result.p_value == pytest.approx(2 / 6)
+    assert result.assignments_enumerated == 6
+    assert result.treated_clusters == 2
+    assert result.control_clusters == 2
+    assert result.to_dict()["method"].startswith("exact fixed-count")
+    assert "complete randomization" in result.assignment_mechanism
+
+
+@pytest.mark.parametrize(
+    ("alternative", "expected"),
+    [("greater", 1 / 6), ("less", 1.0)],
+)
+def test_one_sided_alternatives_include_the_observed_assignment(alternative, expected) -> None:
+    data = pd.DataFrame(
+        {"site": range(4), "treatment": [1, 1, 0, 0], "outcome": [2.0, 2.0, 0.0, 0.0]}
+    )
+
+    result = cluster_randomization_test(
+        data, "treatment", "outcome", "site", alternative=alternative
+    )
+
+    assert result.p_value == pytest.approx(expected)
+
+
+def test_sharp_null_adjustment_recovers_the_same_randomization_distribution() -> None:
+    data = pd.DataFrame(
+        {"site": range(4), "treatment": [1, 1, 0, 0], "outcome": [5.0, 5.0, 2.0, 2.0]}
+    )
+
+    result = cluster_randomization_test(data, "treatment", "outcome", "site", null_effect=5.0)
+
+    assert result.statistic == pytest.approx(-2.0)
+    assert result.p_value == pytest.approx(2 / 6)
+
+
+def test_result_is_invariant_to_row_order_and_cluster_labels() -> None:
+    data = pd.DataFrame(
+        {"site": ["a", "b", "c", "d"], "treatment": [1, 1, 0, 0], "outcome": [0, 0, 2, 2]}
+    )
+    shuffled = data.iloc[[3, 1, 0, 2]].copy()
+    shuffled["site"] = shuffled["site"].map({"a": 90, "b": 12, "c": 3, "d": 41})
+
+    original = cluster_randomization_test(data, "treatment", "outcome", "site")
+    permuted = cluster_randomization_test(shuffled, "treatment", "outcome", "site")
+
+    assert permuted.statistic == pytest.approx(original.statistic)
+    assert permuted.p_value == pytest.approx(original.p_value)
+    assert permuted.assignments_enumerated == original.assignments_enumerated
+
+
+def test_ties_are_included_as_at_least_as_extreme() -> None:
+    data = pd.DataFrame(
+        {"site": range(4), "treatment": [1, 1, 0, 0], "outcome": [1.0, 1.0, 1.0, 1.0]}
+    )
+
+    result = cluster_randomization_test(data, "treatment", "outcome", "site")
+
+    assert result.statistic == pytest.approx(0.0)
+    assert result.p_value == pytest.approx(1.0)
+
+
+def test_unequal_cluster_sizes_use_row_weighted_difference_in_means() -> None:
+    data = pd.DataFrame(
+        {
+            "site": ["large", "large", "large", "small-a", "small-b"],
+            "treatment": [1, 1, 1, 0, 0],
+            "outcome": [2.0, 4.0, 3.0, 0.0, 0.0],
+        }
+    )
+
+    result = cluster_randomization_test(data, "treatment", "outcome", "site")
+
+    assert result.statistic == pytest.approx(3.0)
+    assert result.p_value == pytest.approx(1 / 3)
+    assert result.assignments_enumerated == 3
+
+
+def test_rejects_treatment_that_varies_inside_cluster() -> None:
+    data = pd.DataFrame(
+        {"site": ["a", "a", "b", "b"], "treatment": [1, 0, 0, 0], "outcome": [1, 2, 3, 4]}
+    )
+
+    with pytest.raises(ValueError, match="constant within each cluster"):
+        cluster_randomization_test(data, "treatment", "outcome", "site")
+
+
+@pytest.mark.parametrize(
+    ("data", "kwargs", "message"),
+    [
+        (
+            pd.DataFrame({"site": [1, 2], "t": [1, 1], "y": [0.0, 1.0]}),
+            {},
+            "at least one treated and one control cluster",
+        ),
+        (
+            pd.DataFrame({"site": [1, 2, 3, 4], "t": [1, 1, 0, 0], "y": [1, 2, 3, 4]}),
+            {"max_assignments": 5},
+            "above max_assignments",
+        ),
+        (
+            pd.DataFrame({"site": [1, 2, 3, 4], "t": [1, 1, 0, 0], "y": [1, 2, 3, 4]}),
+            {"null_effect": np.nan},
+            "null_effect must be finite",
+        ),
+        (
+            pd.DataFrame({"site": [1, 2, 3, 4], "t": [1, 1, 0, 0], "y": [1, 2, 3, 4]}),
+            {"max_assignments": 250_001},
+            "must not exceed the safety cap",
+        ),
+    ],
+)
+def test_rejects_unsupported_randomization_protocols(data, kwargs, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        cluster_randomization_test(data, "t", "y", "site", **kwargs)
+
+
+def test_rejects_non_finite_outcomes() -> None:
+    data = pd.DataFrame({"site": [1, 2], "t": [1, 0], "y": [float("inf"), 2.0]})
+
+    with pytest.raises(ValueError, match="finite numeric"):
+        cluster_randomization_test(data, "t", "y", "site")
+
+
+def test_rejects_non_finite_adjusted_outcomes() -> None:
+    data = pd.DataFrame({"site": [1, 2, 3, 4], "t": [1, 1, 0, 0], "y": [1e308, 1e308, 1.0, 2.0]})
+
+    with pytest.raises(ValueError, match="adjusted under the sharp null must be finite"):
+        cluster_randomization_test(data, "t", "y", "site", null_effect=-1e308)
+
+
+def test_rejects_non_finite_test_statistics() -> None:
+    data = pd.DataFrame(
+        {"site": [1, 2, 3, 4], "t": [1, 1, 0, 0], "y": [1e308, 1e308, -1e308, -1e308]}
+    )
+
+    with pytest.raises(ValueError, match="test statistics must be finite"):
+        cluster_randomization_test(data, "t", "y", "site")

@@ -224,6 +224,38 @@ def abtest_cluster_plan_cmd(
     console.print_json(data=result)
 
 
+@app.command("abtest-cluster-sensitivity")
+def abtest_cluster_sensitivity_cmd(
+    baseline_mean: float = typer.Option(..., help="Expected control mean."),
+    sd: float = typer.Option(..., help="Individual-level outcome standard deviation."),
+    mde_relative: float = typer.Option(..., help="Smallest relative effect to detect."),
+    cluster_sizes: str = typer.Option(
+        ..., help="Comma-separated equal cluster sizes, with at most 10 values."
+    ),
+    iccs: str = typer.Option(..., help="Comma-separated plausible ICC values, with at most 10."),
+    alpha: float = typer.Option(0.05, min=0.000001, max=0.999999),
+    power: float = typer.Option(0.8, min=0.000001, max=0.999999),
+) -> None:
+    """Compare cluster-power plans across plausible sizes and ICC values."""
+    from dsal.abtest.stats_tools import cluster_power_sensitivity
+
+    size_tokens = cluster_sizes.split(",")
+    icc_tokens = iccs.split(",")
+    if any(not value.strip() for value in size_tokens):
+        raise typer.BadParameter("cluster-sizes must be a comma-separated list of integers")
+    if any(not value.strip() for value in icc_tokens):
+        raise typer.BadParameter("iccs must be a comma-separated list of numbers")
+    try:
+        sizes = [int(value.strip()) for value in size_tokens]
+        correlations = [float(value.strip()) for value in icc_tokens]
+        result = cluster_power_sensitivity(
+            baseline_mean, sd, mde_relative, sizes, correlations, alpha, power
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    console.print_json(data=result)
+
+
 @app.command("causal")
 def causal(
     name: str = typer.Option(

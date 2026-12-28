@@ -15,6 +15,25 @@ decide abtest-cluster-plan \
   --power 0.80
 ```
 
+Compare a plausible range of cluster sizes and ICC values with one bounded scenario grid:
+
+```bash
+decide abtest-cluster-sensitivity \
+  --baseline-mean 50 \
+  --sd 10 \
+  --mde-relative 0.10 \
+  --cluster-sizes 8,12,24 \
+  --iccs 0.02,0.10,0.20
+```
+
+The command evaluates each cluster-size and ICC pair. It reports required clusters per arm and
+total participants for each scenario. It also identifies the feasible scenario with the largest
+required cluster count and the feasible scenario with the smallest total participant count. Each
+input list accepts one through ten unique values. If one scenario exceeds the planning limit, the
+report keeps the other results and marks that scenario as infeasible. If every scenario exceeds the
+limit, the command returns an error. This grid supports sensitivity review. It does not assign
+probabilities to ICC values or choose the design for you.
+
 Inputs:
 
 - `baseline-mean` is the expected control mean. It must not be zero because the effect is relative.

@@ -149,6 +149,10 @@ is a person-weighted effect or when the design uses matched pairs or blocks. Use
 estimand. The planner does not replace randomization checks. See the [method, example, and
 assumptions](docs/cluster-randomized-power-planning.md).
 
+When the ICC or cluster size is uncertain, use `decide abtest-cluster-sensitivity` to compare a
+bounded grid of assumptions. It reports required clusters and participants for each scenario. It
+does not select an ICC or account for unequal cluster sizes.
+
 For a small, completely randomized two-arm design, `complete_randomization_test` enumerates all
 assignments with the observed treated-cluster count. For a blocked design, pass the block column;
 the test preserves each block's treated-cluster count and weights block differences by cluster

@@ -675,6 +675,12 @@ def cross_fitted_aipw(
             "max_abs_smd_after": max_abs_smd(after),
             "cluster_column": cluster,
             "n_clusters": int(cluster_ids.max()) + 1 if cluster_ids is not None else None,
+            "clusters_with_treated_rows": (
+                int(np.unique(cluster_ids[t == 1]).size) if cluster_ids is not None else None
+            ),
+            "clusters_with_control_rows": (
+                int(np.unique(cluster_ids[t == 0]).size) if cluster_ids is not None else None
+            ),
             "standard_error_type": "cluster-robust CR1" if cluster_ids is not None else "iid",
         },
     )

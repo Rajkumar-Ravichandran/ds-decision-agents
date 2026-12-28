@@ -1,0 +1,153 @@
+{
+  "protocol": {
+    "assignment": "complete randomization with an exact treated-cluster count",
+    "cluster_counts": 20,
+    "cluster_shock_sd": 3.0,
+    "estimand": "row-weighted ATE; cluster sizes and treatment effects are constant",
+    "folds": 2,
+    "individual_noise_sd": 0.5,
+    "limits": [
+      "Synthetic randomized data only; treatment is not confounded with cluster shocks.",
+      "Cluster sizes and treatment effects are constant; this isolates treated-cluster count.",
+      "The cluster method uses CR1 with a t reference and cluster-count minus one degrees of freedom.",
+      "Coverage is conditional on successful estimates and does not validate other designs."
+    ],
+    "replicates_per_scenario": 1000,
+    "rows_per_cluster": 4,
+    "seed": 20261228,
+    "treated_cluster_counts": [
+      2,
+      4,
+      10
+    ],
+    "true_average_treatment_effect": 2.0
+  },
+  "scenarios": [
+    {
+      "protocol": {
+        "clusters": 20,
+        "control_clusters": 18,
+        "rows_per_cluster": 4,
+        "sample_size": 80,
+        "treated_cluster_share": 0.1,
+        "treated_clusters": 2
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": 0.06257378801581254,
+          "coverage": 0.85,
+          "coverage_wilson_95": [
+            0.8265313415731996,
+            0.8707899274869118
+          ],
+          "covered": 850,
+          "failures": 0,
+          "mean_interval_width": 10.709516835150996,
+          "replicates": 1000,
+          "rmse": 2.2908117822788814,
+          "success_rate": 1.0,
+          "successful": 1000
+        },
+        "iid_standard_error": {
+          "bias": 0.06257378801581251,
+          "coverage": 0.487,
+          "coverage_wilson_95": [
+            0.45612976445064124,
+            0.5179697312699831
+          ],
+          "covered": 487,
+          "failures": 0,
+          "mean_interval_width": 3.3342753679025816,
+          "replicates": 1000,
+          "rmse": 2.2908117822788814,
+          "success_rate": 1.0,
+          "successful": 1000
+        }
+      }
+    },
+    {
+      "protocol": {
+        "clusters": 20,
+        "control_clusters": 16,
+        "rows_per_cluster": 4,
+        "sample_size": 80,
+        "treated_cluster_share": 0.2,
+        "treated_clusters": 4
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": -0.0471912992431217,
+          "coverage": 0.927,
+          "coverage_wilson_95": [
+            0.9091909744657494,
+            0.9415409737875866
+          ],
+          "covered": 927,
+          "failures": 0,
+          "mean_interval_width": 7.624352164664722,
+          "replicates": 1000,
+          "rmse": 1.6765991096719803,
+          "success_rate": 1.0,
+          "successful": 1000
+        },
+        "iid_standard_error": {
+          "bias": -0.0471912992431217,
+          "coverage": 0.619,
+          "coverage_wilson_95": [
+            0.5884995451079357,
+            0.6485896863725021
+          ],
+          "covered": 619,
+          "failures": 0,
+          "mean_interval_width": 3.0494615263489178,
+          "replicates": 1000,
+          "rmse": 1.6765991096719803,
+          "success_rate": 1.0,
+          "successful": 1000
+        }
+      }
+    },
+    {
+      "protocol": {
+        "clusters": 20,
+        "control_clusters": 10,
+        "rows_per_cluster": 4,
+        "sample_size": 80,
+        "treated_cluster_share": 0.5,
+        "treated_clusters": 10
+      },
+      "results": {
+        "cluster_robust_standard_error": {
+          "bias": 0.018088463313637157,
+          "coverage": 0.955,
+          "coverage_wilson_95": [
+            0.9403171620637766,
+            0.9662004877143683
+          ],
+          "covered": 955,
+          "failures": 0,
+          "mean_interval_width": 5.8449565908013374,
+          "replicates": 1000,
+          "rmse": 1.3755314595351322,
+          "success_rate": 1.0,
+          "successful": 1000
+        },
+        "iid_standard_error": {
+          "bias": 0.018088463313637147,
+          "coverage": 0.645,
+          "coverage_wilson_95": [
+            0.6148387032147422,
+            0.6740515368244469
+          ],
+          "covered": 645,
+          "failures": 0,
+          "mean_interval_width": 2.568503430069414,
+          "replicates": 1000,
+          "rmse": 1.3755314595351322,
+          "success_rate": 1.0,
+          "successful": 1000
+        }
+      }
+    }
+  ]
+}

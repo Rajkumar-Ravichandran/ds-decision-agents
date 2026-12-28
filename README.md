@@ -289,6 +289,27 @@ uv run python experiments/evaluate_clustered_aipw.py \
   --markdown-out docs/evaluations/clustered-aipw-20261227/clustered-aipw.md
 ```
 
+Clustered AIPW diagnostics now report how many clusters contain treated rows and how many contain
+control rows. This helps expose sparse cluster-level assignment; it does not change the interval
+calculation or certify that inference is reliable.
+
+The [few-treated-cluster study](docs/evaluations/few-treated-clusters-20261228/few-treated-clusters.md)
+holds the total at 20 clusters and changes the exact number assigned to treatment. It uses 1,000
+replicates per allocation. With 2 treated clusters, the clustered interval covered the known effect
+in 85.0% of runs (Wilson 95% interval 82.7%–87.1%). With 4 treated clusters, coverage was 92.7%
+(90.9%–94.2%); the balanced 10/10 allocation reached 95.5% (94.0%–96.6%). These results show
+undercoverage in this design when few clusters receive treatment. They do not set a universal
+minimum. Report treated and control cluster counts with an estimate, and treat CR1 intervals with
+few treated clusters as uncertain. Reproduce the report with:
+
+```bash
+uv run python experiments.evaluate_few_treated_clusters.py \
+  --replicates 1000 --clusters 20 --treated-clusters 2 4 10 \
+  --rows-per-cluster 4 --seed 20261228 \
+  --json-out docs/evaluations/few-treated-clusters-20261228/few-treated-clusters.json \
+  --markdown-out docs/evaluations/few-treated-clusters-20261228/few-treated-clusters.md
+```
+
 ### Evaluate a fixed treatment policy
 
 `cross_fitted_policy_value` estimates the mean outcome under a precomputed binary treatment rule.

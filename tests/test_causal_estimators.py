@@ -193,6 +193,8 @@ def test_cross_fitted_aipw_recovers_effect_and_is_reproducible():
     assert result.diagnostics["folds"] == 5
     assert result.diagnostics["seed"] == 0
     assert result.diagnostics["max_abs_smd_after"] < 0.1
+    assert result.diagnostics["clusters_with_treated_rows"] is None
+    assert result.diagnostics["clusters_with_control_rows"] is None
 
 
 def test_cross_fitted_aipw_is_robust_when_outcome_model_is_correct():
@@ -256,6 +258,14 @@ def test_clustered_cross_fitted_aipw_uses_cluster_robust_inference():
     assert clustered.se > row_iid.se
     assert clustered.diagnostics["cluster_column"] == "cluster"
     assert clustered.diagnostics["n_clusters"] == n_clusters
+    assert (
+        clustered.diagnostics["clusters_with_treated_rows"]
+        == np.unique(cluster[treatment == 1]).size
+    )
+    assert (
+        clustered.diagnostics["clusters_with_control_rows"]
+        == np.unique(cluster[treatment == 0]).size
+    )
     assert clustered.diagnostics["standard_error_type"] == "cluster-robust CR1"
     critical = stats.t.ppf(0.975, df=n_clusters - 1)
     assert clustered.ci_low == pytest.approx(clustered.estimate - critical * clustered.se)

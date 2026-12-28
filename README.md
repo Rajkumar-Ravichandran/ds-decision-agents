@@ -206,6 +206,11 @@ column name. Cross-fitting then keeps each cluster in one held-out fold, and the
 interval uses a CR1 cluster-robust standard error with a t reference distribution. It requires at
 least `folds` clusters in each treatment group. Do not include the cluster identifier as a model
 covariate. Cluster-robust intervals can remain unreliable with few independent clusters.
+The [cluster-count sensitivity study](docs/evaluations/cluster-count-sensitivity-20261228/cluster-count-sensitivity.md)
+checks 20, 40, 80, and 200 clusters under one constant-effect randomized design. At 100
+replicates per count, clustered interval coverage ranges from 88% to 98%, with wide Monte Carlo
+intervals. This variation supports the warning above; it does not validate the method for other
+designs or establish a universal minimum cluster count.
 
 ```python
 from dsal.causal.estimators import cross_fitted_aipw

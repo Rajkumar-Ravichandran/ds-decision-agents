@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import combinations
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -52,6 +54,34 @@ def test_sharp_null_adjustment_recovers_the_same_randomization_distribution() ->
 
     assert result.statistic == pytest.approx(-2.0)
     assert result.p_value == pytest.approx(2 / 6)
+
+
+def test_exact_p_values_are_super_uniform_over_every_fixed_count_assignment() -> None:
+    baseline = np.array([0.0, 1.0, 4.0, 7.0, 7.5, 12.0])
+    effect = 2.5
+    assignment_space = list(combinations(range(len(baseline)), 3))
+    p_values = []
+
+    for treated_indices in assignment_space:
+        treatment = np.zeros(len(baseline), dtype=np.int8)
+        treatment[list(treated_indices)] = 1
+        data = pd.DataFrame(
+            {
+                "site": np.arange(len(baseline)),
+                "treatment": treatment,
+                "outcome": baseline + effect * treatment,
+            }
+        )
+
+        result = cluster_randomization_test(
+            data, "treatment", "outcome", "site", null_effect=effect
+        )
+
+        assert result.assignments_enumerated == len(assignment_space)
+        p_values.append(result.p_value)
+
+    for rank, p_value in enumerate(sorted(p_values), start=1):
+        assert p_value + 1e-12 >= rank / len(p_values)
 
 
 def test_result_is_invariant_to_row_order_and_cluster_labels() -> None:

@@ -34,6 +34,7 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 |---|---|
 | `decide abtest --name RUN [--model rules]` | Experimentation agent over 45 scenarios (5 per trap family); `rules` runs the decision-tree reference |
 | `decide abtest-plan --input examples/experiment-portfolio.json` | Schedule preregistered experiments against sample-size, engineering, audience, and concurrency limits |
+| `decide abtest-cluster-plan --baseline-mean M --sd SD --mde-relative R --cluster-size N --icc ICC` | Plan a balanced two-arm experiment with equal-size clusters and a cluster-mean t test |
 | `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
 | `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
 | `decide practice-causal [--tier standard|hard] [--rounds 5] [--socratic]` | Interactive causal cases with deterministic scoring; `--socratic` adds one design-identification check before each tool exercise |
@@ -143,8 +144,10 @@ multiple-testing risk. See the [input format, assumptions, and limits](docs/expe
 happens by site, classroom, region, or another cluster. It aggregates outcomes within each cluster,
 then compares cluster means with Welch's t-test. The reported sample sizes count clusters, not
 people. The estimand is the unweighted mean cluster effect. Use a different method when the target
-is a person-weighted effect or when the design uses matched pairs or blocks. This function does not
-replace cluster-aware sample-size planning or randomization checks.
+is a person-weighted effect or when the design uses matched pairs or blocks. Use
+`decide abtest-cluster-plan` to plan equal-size clusters for this same unweighted cluster-mean
+estimand. The planner does not replace randomization checks. See the [method, example, and
+assumptions](docs/cluster-randomized-power-planning.md).
 
 For a small, completely randomized two-arm design, `complete_randomization_test` enumerates all
 assignments with the observed treated-cluster count. For a blocked design, pass the block column;

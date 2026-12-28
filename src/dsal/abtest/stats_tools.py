@@ -16,6 +16,9 @@ import pandas as pd
 from scipy import stats
 from statsmodels.stats.proportion import confint_proportions_2indep
 
+MAX_PLANNED_CLUSTER_SIZE = 1_000_000
+MAX_PLANNED_CLUSTERS_PER_ARM = 1_048_576
+
 
 def _z(q: float) -> float:
     return float(stats.norm.ppf(q))
@@ -65,6 +68,139 @@ def achieved_power(
     shift = abs(baseline_mean * mde_relative) / (sd * math.sqrt(2 / n_per_arm))
     crit = _z(1 - alpha / 2)
     return float(stats.norm.cdf(shift - crit) + stats.norm.cdf(-shift - crit))
+
+
+def achieved_cluster_power(
+    clusters_per_arm: int,
+    baseline_mean: float,
+    sd: float,
+    mde_relative: float,
+    cluster_size: int,
+    icc: float,
+    alpha: float = 0.05,
+) -> float:
+    """Power for a balanced cluster-mean t test with equal cluster sizes."""
+    _validate_cluster_power_inputs(
+        baseline_mean, sd, mde_relative, cluster_size, icc, alpha, 0.8
+    )
+    cluster_size = int(cluster_size)
+    if (
+        isinstance(clusters_per_arm, bool)
+        or not isinstance(clusters_per_arm, Integral)
+        or clusters_per_arm < 2
+        or clusters_per_arm > MAX_PLANNED_CLUSTERS_PER_ARM
+    ):
+        raise ValueError(
+            "clusters_per_arm must be an integer from 2 through "
+            f"{MAX_PLANNED_CLUSTERS_PER_ARM}"
+        )
+    delta = abs(baseline_mean * mde_relative)
+    if not math.isfinite(delta) or delta == 0:
+        raise ValueError("absolute effect size must be finite and non-zero")
+    cluster_sd = sd * math.sqrt(icc + (1 - icc) / cluster_size)
+    degrees_freedom = 2 * int(clusters_per_arm) - 2
+    standard_error = cluster_sd * math.sqrt(2 / int(clusters_per_arm))
+    if standard_error == 0:
+        return 1.0
+    noncentrality = delta / standard_error
+    if not math.isfinite(noncentrality) or noncentrality > 1_000_000:
+        return 1.0
+    critical = stats.t.ppf(1 - alpha / 2, degrees_freedom)
+    return float(
+        stats.nct.sf(critical, degrees_freedom, noncentrality)
+        + stats.nct.cdf(-critical, degrees_freedom, noncentrality)
+    )
+
+
+def required_clusters_per_arm(
+    baseline_mean: float,
+    sd: float,
+    mde_relative: float,
+    cluster_size: int,
+    icc: float,
+    alpha: float = 0.05,
+    power: float = 0.8,
+) -> dict[str, Any]:
+    """Plan a balanced two-arm cluster-mean t test with equal cluster sizes.
+
+    The outcome is continuous. ``sd`` is the individual-level standard deviation, and
+    ``icc`` is the within-cluster intraclass correlation. The calculation uses a
+    noncentral t distribution with ``2 * clusters_per_arm - 2`` degrees of freedom.
+    """
+    _validate_cluster_power_inputs(
+        baseline_mean, sd, mde_relative, cluster_size, icc, alpha, power
+    )
+    cluster_size = int(cluster_size)
+    delta = abs(baseline_mean * mde_relative)
+    if not math.isfinite(delta) or delta == 0:
+        raise ValueError("absolute effect size must be finite and non-zero")
+
+    def reaches_target(clusters: int) -> bool:
+        return achieved_cluster_power(
+            clusters, baseline_mean, sd, mde_relative, cluster_size, icc, alpha
+        ) >= power
+
+    if reaches_target(2):
+        required = 2
+    else:
+        lower, upper = 2, 4
+        while not reaches_target(upper):
+            lower, upper = upper, upper * 2
+            if upper > MAX_PLANNED_CLUSTERS_PER_ARM:
+                raise ValueError("required cluster count exceeds the supported planning limit")
+        while lower + 1 < upper:
+            middle = (lower + upper) // 2
+            if reaches_target(middle):
+                upper = middle
+            else:
+                lower = middle
+        required = upper
+
+    cluster_sd = sd * math.sqrt(icc + (1 - icc) / cluster_size)
+    return {
+        "analysis_unit": "cluster",
+        "test": "two-sided equal-variance cluster-mean t test",
+        "estimand": "unweighted difference in mean cluster outcomes",
+        "clusters_per_arm": required,
+        "total_clusters": 2 * required,
+        "cluster_size": cluster_size,
+        "individuals_per_arm": required * cluster_size,
+        "total_individuals": 2 * required * cluster_size,
+        "individual_sd": sd,
+        "cluster_mean_sd": cluster_sd,
+        "icc": icc,
+        "design_effect": 1 + (cluster_size - 1) * icc,
+        "mde_relative": mde_relative,
+        "mde_absolute": delta,
+        "alpha": alpha,
+        "target_power": power,
+        "achieved_power": achieved_cluster_power(
+            required, baseline_mean, sd, mde_relative, cluster_size, icc, alpha
+        ),
+        "degrees_freedom": 2 * required - 2,
+    }
+
+
+def _validate_cluster_power_inputs(
+    baseline_mean: float,
+    sd: float,
+    mde_relative: float,
+    cluster_size: int,
+    icc: float,
+    alpha: float,
+    power: float,
+) -> None:
+    _validate_design_inputs(baseline_mean, sd, mde_relative, alpha, power)
+    if (
+        isinstance(cluster_size, bool)
+        or not isinstance(cluster_size, Integral)
+        or cluster_size < 1
+    ):
+        raise ValueError("cluster_size must be a positive integer")
+    if cluster_size > MAX_PLANNED_CLUSTER_SIZE:
+        raise ValueError(f"cluster_size must be at most {MAX_PLANNED_CLUSTER_SIZE}")
+    if not _is_finite_real(icc) or not 0 <= icc <= 1:
+        raise ValueError("icc must be a finite number between 0 and 1")
 
 
 def _validate_design_inputs(

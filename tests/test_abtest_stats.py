@@ -281,6 +281,89 @@ def test_sample_size_is_at_least_two_per_arm():
     assert result["n_per_arm"] == 2
 
 
+def test_cluster_power_matches_noncentral_t_and_returns_minimal_count():
+    result = st.required_clusters_per_arm(50, 10, 0.10, 12, 0.10, power=0.80)
+    clusters = result["clusters_per_arm"]
+    cluster_sd = 10 * np.sqrt(0.10 + 0.90 / 12)
+    df = 2 * clusters - 2
+    ncp = 5 / (cluster_sd * np.sqrt(2 / clusters))
+    critical = stats.t.ppf(0.975, df)
+    reference = stats.nct.sf(critical, df, ncp) + stats.nct.cdf(-critical, df, ncp)
+
+    assert result["analysis_unit"] == "cluster"
+    assert result["estimand"] == "unweighted difference in mean cluster outcomes"
+    assert result["total_clusters"] == 2 * clusters
+    assert result["total_individuals"] == 2 * clusters * 12
+    assert result["design_effect"] == pytest.approx(1 + 11 * 0.10)
+    assert result["achieved_power"] == pytest.approx(reference)
+    assert result["achieved_power"] >= 0.80
+    assert st.achieved_cluster_power(clusters - 1, 50, 10, 0.10, 12, 0.10) < 0.80
+
+
+def test_cluster_power_responds_to_icc_and_cluster_size():
+    low_icc = st.required_clusters_per_arm(50, 10, 0.10, 12, 0.01)
+    high_icc = st.required_clusters_per_arm(50, 10, 0.10, 12, 0.30)
+    same_icc = st.required_clusters_per_arm(50, 10, 0.10, 12, 0.10)
+    larger_clusters = st.required_clusters_per_arm(50, 10, 0.10, 24, 0.10)
+    perfect_icc_small = st.required_clusters_per_arm(50, 10, 0.10, 8, 1.0)
+    perfect_icc_large = st.required_clusters_per_arm(50, 10, 0.10, 24, 1.0)
+
+    assert high_icc["clusters_per_arm"] > low_icc["clusters_per_arm"]
+    assert larger_clusters["clusters_per_arm"] < same_icc["clusters_per_arm"]
+    assert perfect_icc_small["clusters_per_arm"] == perfect_icc_large["clusters_per_arm"]
+
+
+def test_cluster_power_is_calibrated_under_equal_size_normal_random_intercepts():
+    plan = st.required_clusters_per_arm(50, 10, 0.10, 12, 0.10, power=0.80)
+    clusters = plan["clusters_per_arm"]
+    repetitions = 12_000
+    rng = np.random.default_rng(3901)
+    between_sd = 10 * np.sqrt(0.10)
+    within_sd = 10 * np.sqrt(0.90)
+    control = rng.normal(0, between_sd, (repetitions, clusters))[:, :, None]
+    treatment = rng.normal(5, between_sd, (repetitions, clusters))[:, :, None]
+    control += rng.normal(0, within_sd, (repetitions, clusters, 12)).mean(axis=2)[:, :, None]
+    treatment += rng.normal(0, within_sd, (repetitions, clusters, 12)).mean(axis=2)[:, :, None]
+    control = control[:, :, 0]
+    treatment = treatment[:, :, 0]
+    means_control = control.mean(axis=1)
+    means_treatment = treatment.mean(axis=1)
+    var_control = control.var(axis=1, ddof=1)
+    var_treatment = treatment.var(axis=1, ddof=1)
+    pooled_variance = ((clusters - 1) * var_control + (clusters - 1) * var_treatment) / (
+        2 * clusters - 2
+    )
+    se2 = pooled_variance * (2 / clusters)
+    statistic = (means_treatment - means_control) / np.sqrt(se2)
+    p_values = 2 * stats.t.sf(np.abs(statistic), 2 * clusters - 2)
+    simulated_power = float(np.mean(p_values < 0.05))
+
+    assert simulated_power == pytest.approx(plan["achieved_power"], abs=0.02)
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        ((50, 10, 0.1, 0, 0.1), "cluster_size"),
+        ((50, 10, 0.1, True, 0.1), "cluster_size"),
+        ((50, 10, 0.1, 1_000_001, 0.1), "cluster_size"),
+        ((50, 10, 0.1, 10, -0.1), "icc"),
+        ((50, 10, 0.1, 10, 1.1), "icc"),
+        ((50, 10, 0.1, 10, float("nan")), "icc"),
+        ((50, 10, 0, 10, 0.1), "mde_relative"),
+    ],
+)
+def test_cluster_power_rejects_invalid_design_inputs(args, message):
+    with pytest.raises(ValueError, match=message):
+        st.required_clusters_per_arm(*args)
+
+
+@pytest.mark.parametrize("clusters", [True, 1, 2.5, 0, 1_048_577])
+def test_achieved_cluster_power_rejects_invalid_cluster_count(clusters):
+    with pytest.raises(ValueError, match="clusters_per_arm"):
+        st.achieved_cluster_power(clusters, 50, 10, 0.1, 12, 0.1)
+
+
 @pytest.mark.parametrize("sample_size", [True, 1, 2.5, 0])
 def test_achieved_power_rejects_invalid_sample_size(sample_size):
     with pytest.raises(ValueError, match="n_per_arm"):

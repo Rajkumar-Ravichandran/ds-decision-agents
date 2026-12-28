@@ -38,8 +38,14 @@ def test_few_treated_cluster_grid_is_reproducible_and_serializable() -> None:
         row["results"]["cluster_robust_standard_error"]["successful"] == 3
         for row in result["scenarios"]
     )
+    assert all(
+        row["exact_randomization_test"]["assignments_enumerated"] == (190, 4845, 184756)[index]
+        for index, row in enumerate(result["scenarios"])
+    )
+    assert all(row["exact_randomization_test"]["replicates"] == 3 for row in result["scenarios"])
     assert "treatment is not confounded" in result["protocol"]["limits"][0]
     assert "Wilson 95%" in markdown(result)
+    assert "not confidence-interval coverage" in markdown(result)
     json.dumps(result)
 
 

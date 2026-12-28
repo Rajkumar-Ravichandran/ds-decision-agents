@@ -310,6 +310,34 @@ uv run python experiments.evaluate_few_treated_clusters.py \
   --markdown-out docs/evaluations/few-treated-clusters-20261228/few-treated-clusters.md
 ```
 
+The same study runs an exact Fisher randomization test for a sharp, constant additive effect.
+It enumerates all assignments with the observed treated-cluster count and tests the row-weighted
+difference in means. Under this simulation, the non-rejection rate for the true effect was 95.0%,
+95.5%, and 95.0% for 2, 4, and 10 treated clusters. With a true effect of 2, the test rejected a
+zero-effect null in 13.9%, 17.9%, and 30.3% of runs. These results show nominal test size in this
+randomized design and low power at the tested effect size, especially with few treated clusters.
+They do not validate the test for other assignment mechanisms or heterogeneous effects.
+
+`dsal.causal.randomization.cluster_randomization_test` provides the exact test. Use it only when
+clusters were assigned with equal probability among all allocations with the observed treated
+count, and treatment is constant within each cluster. It tests a sharp constant-effect null; it
+does not test a weak average-effect null or correct observational confounding. It returns a
+p-value, not a confidence interval. It uses a row-weighted difference in means when cluster
+sizes differ. The function stops if exact enumeration needs more than 250,000 assignments.
+
+```python
+from dsal.causal.randomization import cluster_randomization_test
+
+test = cluster_randomization_test(
+    data,
+    treatment="assigned_treatment",
+    outcome="retained_revenue",
+    cluster="site_id",
+    null_effect=0.0,
+)
+print(test.to_dict())
+```
+
 ### Separate confounding adjustment from clustered standard errors
 
 The [clustered confounding study](docs/evaluations/cluster-confounding-aipw-20261228/cluster-confounding-aipw.md)

@@ -216,11 +216,30 @@ not validate the method for other designs or establish a universal minimum clust
 Reproduce the checked-in report after installing the project dependencies:
 
 ```bash
-python -m experiments.evaluate_cluster_count_sensitivity \
+python3 -m experiments.evaluate_cluster_count_sensitivity \
   --replicates 1000 --clusters 20 40 80 200 \
   --rows-per-cluster 4 --seed 20261228 \
   --json-out docs/evaluations/cluster-count-sensitivity-20261228/cluster-count-sensitivity.json \
   --markdown-out docs/evaluations/cluster-count-sensitivity-20261228/cluster-count-sensitivity.md
+```
+
+The [cluster-size imbalance study](docs/evaluations/cluster-size-imbalance-20261228/cluster-size-imbalance.md)
+tests equal, moderate (2/6), and severe (1/7) cluster sizes at a fixed mean of four rows per
+cluster. It keeps total sample size fixed within each cluster count and reports 95% Wilson
+intervals for coverage. At 500 replicates, cluster-robust coverage ranged from 93.0% to 96.6%.
+Eleven of the 12 pointwise Wilson intervals included 95%. The 80-cluster, 2/6 profile had 93.0%
+coverage and an interval of 90.4% to 94.9%. The intervals are not adjusted for the 12 comparisons,
+so this single result is a signal for further study, not a general conclusion. The effects are
+constant, and the data are synthetic. This study does not establish behavior under confounding,
+heterogeneous effects, arbitrary size distributions, or other small-sample corrections. Reproduce
+its checked-in report with:
+
+```bash
+python3 -m experiments.evaluate_cluster_size_imbalance \
+  --replicates 500 --clusters 20 40 80 200 \
+  --size-profiles equal moderate severe --seed 20261229 \
+  --json-out docs/evaluations/cluster-size-imbalance-20261228/cluster-size-imbalance.json \
+  --markdown-out docs/evaluations/cluster-size-imbalance-20261228/cluster-size-imbalance.md
 ```
 
 ```python

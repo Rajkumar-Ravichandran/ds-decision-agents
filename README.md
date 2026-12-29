@@ -163,11 +163,19 @@ multiple-testing risk. See the [input format, assumptions, and limits](docs/expe
 `dsal.abtest.stats_tools.cluster_randomized_ttest` analyzes row-level outcomes when assignment
 happens by site, classroom, region, or another cluster. It aggregates outcomes within each cluster,
 then compares cluster means with Welch's t-test. The reported sample sizes count clusters, not
-people. The estimand is the unweighted mean cluster effect. Use a different method when the target
-is a person-weighted effect or when the design uses matched pairs or blocks. Use
+people. The estimand is the unweighted mean cluster effect. This t-test does not support a
+participant-weighted estimand, matched pairs, or blocked designs. Use
 `decide abtest-cluster-plan` to plan equal-size clusters for this same unweighted cluster-mean
 estimand. The planner does not replace randomization checks. See the [method, example, and
 assumptions](docs/cluster-randomized-power-planning.md).
+
+For unequal cluster sizes, `complete_randomization_test` also supports
+`estimand="participant_average"`. It uses a Horvitz-Thompson statistic with the treatment
+probability implied by the fixed treated-cluster count. For blocked assignment, it uses each
+block's probability. This estimates the participant-average effect without treating participants
+as independent assignment units. The exact p-value still tests the sharp null of no effect for any
+participant. It does not provide a confidence interval or test only a zero average effect. See the
+[estimand, formula, example, and limits](docs/cluster-randomization-inference.md).
 
 When the ICC or cluster size is uncertain, use `decide abtest-cluster-sensitivity` to compare a
 bounded grid of assumptions. It reports required clusters and participants for each scenario. It
@@ -178,7 +186,9 @@ assignments with the observed treated-cluster count. For a blocked design, pass 
 the test preserves each block's treated-cluster count and weights block differences by cluster
 count. Both modes report an exact Fisher p-value for the sharp null of zero effect in every
 cluster. This does not test only a zero average effect and does not support paired or rerandomized
-designs. It stops if the assignment count exceeds the configured enumeration limit.
+designs. Choose `estimand="participant_average"` for the size-weighted Horvitz-Thompson statistic.
+The default remains the unweighted cluster-average statistic. It stops if the assignment count
+exceeds the configured enumeration limit.
 
 ```python
 from dsal.abtest.stats_tools import cluster_randomized_ttest

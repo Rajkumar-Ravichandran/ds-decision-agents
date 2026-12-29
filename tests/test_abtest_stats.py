@@ -1,3 +1,5 @@
+from itertools import combinations, product
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -57,6 +59,235 @@ def test_complete_randomization_test_enumerates_fixed_cluster_assignments():
     assert result["diff"] == pytest.approx(2.0)
     assert result["p_value"] == pytest.approx(1 / 3)
     assert "sharp null" in result["null_hypothesis"]
+    assert result["estimand"] == "cluster_average"
+
+
+def test_participant_average_randomization_statistic_is_design_unbiased():
+    sizes = [1, 3, 8, 2]
+    baseline = [2.0, -1.0, 4.0, 7.0]
+    effects = [1.0, 3.0, 2.0, -1.0]
+    estimates = []
+    cluster_estimates = []
+    for treated in combinations(range(4), 2):
+        treated_set = set(treated)
+        rows = [
+            {
+                "site": f"site-{site}",
+                "arm": "treatment" if site in treated_set else "control",
+                "outcome": baseline[site] + (effects[site] if site in treated_set else 0),
+            }
+            for site in range(4)
+            for _ in range(sizes[site])
+        ]
+        result = complete_randomization_test(
+            pd.DataFrame(rows),
+            "outcome",
+            "site",
+            "arm",
+            estimand="participant_average",
+            treatment_arm="treatment",
+        )
+        estimates.append(result["diff"])
+        cluster_estimates.append(
+            complete_randomization_test(
+                pd.DataFrame(rows), "outcome", "site", "arm", treatment_arm="treatment"
+            )["diff"]
+        )
+        assert result["n_participants"] == sum(sizes)
+        assert result["estimand_statistic"] == (
+            "Horvitz-Thompson participant-average treatment effect"
+        )
+
+    expected_effect = sum(size * effect for size, effect in zip(sizes, effects, strict=True)) / sum(
+        sizes
+    )
+    assert np.mean(estimates) == pytest.approx(expected_effect)
+    assert np.mean(cluster_estimates) == pytest.approx(np.mean(effects))
+    assert expected_effect != pytest.approx(np.mean(effects))
+
+
+def test_participant_average_exact_test_is_super_uniform_under_sharp_null():
+    sizes = [1, 3, 8, 2]
+    baseline = [2.0, -1.0, 4.0, 7.0]
+    p_values = []
+    for treated in combinations(range(4), 2):
+        treated_set = set(treated)
+        rows = [
+            {
+                "site": f"site-{site}",
+                "arm": "treatment" if site in treated_set else "control",
+                "outcome": baseline[site],
+            }
+            for site in range(4)
+            for _ in range(sizes[site])
+        ]
+        p_values.append(
+            complete_randomization_test(
+                pd.DataFrame(rows),
+                "outcome",
+                "site",
+                "arm",
+                estimand="participant_average",
+                treatment_arm="treatment",
+            )["p_value"]
+        )
+
+    for rank, p_value in enumerate(sorted(p_values), start=1):
+        assert p_value + 1e-12 >= rank / len(p_values)
+
+
+def test_blocked_participant_average_uses_assignment_probability_per_block():
+    sizes = [1, 2, 6, 9]
+    baseline = [2.0, 4.0, -1.0, 3.0]
+    effects = [4.0, 1.0, 3.0, -2.0]
+    blocks = ["north", "north", "south", "south"]
+    estimates = []
+    for north, south in product((0, 1), repeat=2):
+        treated_set = {north, 2 + south}
+        rows = [
+            {
+                "site": f"site-{site}",
+                "block": blocks[site],
+                "arm": "treatment" if site in treated_set else "control",
+                "outcome": baseline[site] + (effects[site] if site in treated_set else 0),
+            }
+            for site in range(4)
+            for _ in range(sizes[site])
+        ]
+        result = complete_randomization_test(
+            pd.DataFrame(rows),
+            "outcome",
+            "site",
+            "arm",
+            block="block",
+            estimand="participant_average",
+            treatment_arm="treatment",
+        )
+        estimates.append(result["diff"])
+
+    expected_effect = sum(size * effect for size, effect in zip(sizes, effects, strict=True)) / sum(
+        sizes
+    )
+    assert np.mean(estimates) == pytest.approx(expected_effect)
+
+
+def test_blocked_participant_average_handles_different_block_probabilities():
+    sizes = [1, 2, 5, 7, 9, 12]
+    baseline = [2.0, 4.0, -1.0, 3.0, 5.0, -2.0]
+    effects = [4.0, 1.0, 3.0, -2.0, 1.5, 2.5]
+    blocks = ["north"] * 4 + ["south"] * 2
+    estimates = []
+    null_p_values = []
+    assignments = product(combinations(range(4), 1), combinations(range(4, 6), 1))
+    for north, south in assignments:
+        treated_set = set(north + south)
+        rows = [
+            {
+                "site": f"site-{site}",
+                "block": blocks[site],
+                "arm": "treatment" if site in treated_set else "control",
+                "outcome": baseline[site] + (effects[site] if site in treated_set else 0),
+            }
+            for site in range(6)
+            for _ in range(sizes[site])
+        ]
+        result = complete_randomization_test(
+            pd.DataFrame(rows),
+            "outcome",
+            "site",
+            "arm",
+            block="block",
+            estimand="participant_average",
+            treatment_arm="treatment",
+        )
+        estimates.append(result["diff"])
+        assert result["treatment_assignment_probability_min"] == pytest.approx(0.25)
+        assert result["treatment_assignment_probability_max"] == pytest.approx(0.5)
+        null_rows = [
+            {
+                "site": f"site-{site}",
+                "block": blocks[site],
+                "arm": "treatment" if site in treated_set else "control",
+                "outcome": baseline[site],
+            }
+            for site in range(6)
+            for _ in range(sizes[site])
+        ]
+        null_p_values.append(
+            complete_randomization_test(
+                pd.DataFrame(null_rows),
+                "outcome",
+                "site",
+                "arm",
+                block="block",
+                estimand="participant_average",
+                treatment_arm="treatment",
+            )["p_value"]
+        )
+
+    expected_effect = sum(size * effect for size, effect in zip(sizes, effects, strict=True)) / sum(
+        sizes
+    )
+    assert len(estimates) == 8
+    assert np.mean(estimates) == pytest.approx(expected_effect)
+    for rank, p_value in enumerate(sorted(null_p_values), start=1):
+        assert p_value + 1e-12 >= rank / len(null_p_values)
+
+
+def test_complete_randomization_rejects_invalid_estimand_and_one_arm_design():
+    data = pd.DataFrame(
+        {"site": list("abcd"), "arm": ["control"] * 3 + ["treatment"], "outcome": [1, 2, 3, 4]}
+    )
+    with pytest.raises(ValueError, match="estimand must be"):
+        complete_randomization_test(data, "outcome", "site", "arm", estimand="person")
+    nonstandard = data.assign(arm=data["arm"].map({"control": "A", "treatment": "B"}))
+    with pytest.raises(ValueError, match="set treatment_arm"):
+        complete_randomization_test(
+            nonstandard,
+            "outcome",
+            "site",
+            "arm",
+            estimand="participant_average",
+        )
+    labeled = complete_randomization_test(
+        nonstandard,
+        "outcome",
+        "site",
+        "arm",
+        estimand="participant_average",
+        treatment_arm="B",
+    )
+    assert labeled["control_arm"] == "A"
+    assert labeled["treatment_arm"] == "B"
+    one_arm = data.assign(arm="control")
+    with pytest.raises(ValueError, match="exactly two arms"):
+        complete_randomization_test(one_arm, "outcome", "site", "arm")
+
+
+@pytest.mark.parametrize(
+    ("arm_values", "treatment_arm"),
+    [
+        (["treatment", "control", "control", "control"], "treatment"),
+        ([1, 0, 0, 0], 1),
+    ],
+)
+def test_standard_arm_labels_keep_effect_direction_when_treatment_rows_come_first(
+    arm_values, treatment_arm
+):
+    data = pd.DataFrame(
+        {
+            "site": ["treated", "control-1", "control-2", "control-3"],
+            "arm": arm_values,
+            "outcome": [5.0, 1.0, 2.0, 3.0],
+        }
+    )
+
+    result = complete_randomization_test(
+        data, "outcome", "site", "arm", estimand="participant_average"
+    )
+
+    assert result["treatment_arm"] == treatment_arm
+    assert result["control_arm"] != treatment_arm
 
 
 def test_complete_randomization_test_enforces_enumeration_limit():

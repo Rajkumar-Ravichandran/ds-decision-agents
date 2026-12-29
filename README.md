@@ -478,8 +478,10 @@ incremental benefits and unit costs. It maximizes total estimated net benefit un
 optional treatment-count limit. An optional per-group treatment cap can represent operational
 capacity limits. It does not estimate causal effects or establish fairness. Estimate benefits on
 separate training data, freeze the allocation before outcomes, then evaluate the policy on an
-independent cohort with `cross_fitted_policy_value`. See the
-[workflow and limits](docs/causal-budgeted-allocation.md).
+independent cohort with `cross_fitted_policy_value`. `allocate_treatment_risk_adjusted` accepts
+joint bootstrap or posterior benefit draws and optimizes a weighted blend of average value and
+lower-tail CVaR under the same constraints. Preserve the dependence between candidates in each
+draw. See the [workflow, risk-aware method, and limits](docs/causal-budgeted-allocation.md).
 
 The reported lift is an estimate of outcome change against the stated baseline. It is not a
 recommendation to treat any person or account. Review overlap and policy-weight diagnostics before

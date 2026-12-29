@@ -20,6 +20,7 @@
   },
   "results": {
     "cluster_robust_standard_error": {
+      "attempted_count": 100,
       "bias": -0.025226037473631075,
       "coverage": 0.94,
       "coverage_wilson_95": [
@@ -27,15 +28,20 @@
         0.9722138760368118
       ],
       "covered": 94,
+      "failure_count": 0,
+      "failure_rate": 0.0,
       "failures": 0,
       "mean_interval_width": 1.6774920522551187,
       "mean_standard_error": 0.42533697234480206,
       "replicates": 100,
       "rmse": 0.450547712652732,
+      "success_count": 100,
       "success_rate": 1.0,
-      "successful": 100
+      "successful": 100,
+      "successful_and_covered_rate": 0.94
     },
     "iid_standard_error": {
+      "attempted_count": 100,
       "bias": -0.025226037473631127,
       "coverage": 0.63,
       "coverage_wilson_95": [
@@ -43,13 +49,17 @@
         0.7181763946567546
       ],
       "covered": 63,
+      "failure_count": 0,
+      "failure_rate": 0.0,
       "failures": 0,
       "mean_interval_width": 0.8373028115557937,
       "mean_standard_error": 0.2136015809883068,
       "replicates": 100,
       "rmse": 0.450547712652732,
+      "success_count": 100,
       "success_rate": 1.0,
-      "successful": 100
+      "successful": 100,
+      "successful_and_covered_rate": 0.63
     }
   }
 }

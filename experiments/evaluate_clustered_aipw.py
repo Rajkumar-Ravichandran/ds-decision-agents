@@ -32,14 +32,20 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     widths = [row["width"] for row in successful]
     attempted = len(rows)
     success_count = len(successful)
+    failure_count = attempted - success_count
     return {
         "replicates": attempted,
+        "attempted_count": attempted,
         "successful": success_count,
-        "failures": attempted - success_count,
+        "success_count": success_count,
+        "failures": failure_count,
+        "failure_count": failure_count,
+        "failure_rate": failure_count / attempted if attempted else None,
         "success_rate": success_count / attempted if attempted else None,
         "covered": covered,
         "coverage": covered / success_count if successful else None,
         "coverage_wilson_95": _wilson(covered, success_count),
+        "successful_and_covered_rate": covered / attempted if attempted else None,
         "bias": float(np.mean(errors)) if errors else None,
         "rmse": float(np.sqrt(np.mean(np.square(errors)))) if errors else None,
         "mean_standard_error": float(np.mean(standard_errors)) if standard_errors else None,
@@ -180,11 +186,12 @@ def _markdown(result: dict[str, Any]) -> str:
         "and cluster-weighted effects equal. The comparison changes only the standard error and "
         "fold assignment. The iid method treats repeated rows as independent. The cluster method "
         "keeps each cluster in one cross-fitting fold and uses a CR1 standard error with a t "
-        "reference distribution. Coverage is conditional on a successful estimate. Wilson 95% "
-        "intervals show Monte Carlo uncertainty.",
+        "reference distribution. Bias, RMSE, mean standard error, interval width, and CI coverage "
+        "are conditional on successful fits. The successful-and-covered rate uses all attempts "
+        "and is not standard CI coverage. Wilson 95% intervals show Monte Carlo uncertainty.",
         "",
-        "| Inference | Successful | Coverage | Wilson 95% | Bias | RMSE | Mean SE | Mean interval width |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Inference | Success | Failures | Conditional CI coverage | Wilson 95% | Successful and covered (not standard CI coverage) | Bias | RMSE | Mean SE | Mean interval width |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for method, metrics in result["results"].items():
         interval = metrics["coverage_wilson_95"]
@@ -195,6 +202,10 @@ def _markdown(result: dict[str, Any]) -> str:
             if coverage is not None
             else "n/a"
         )
+        usable_coverage = metrics["successful_and_covered_rate"]
+        usable_coverage_text = f"{usable_coverage:.3f}" if usable_coverage is not None else "n/a"
+        failure_rate = metrics["failure_rate"]
+        failure_rate_text = f"{failure_rate:.3f}" if failure_rate is not None else "n/a"
         bias = f"{metrics['bias']:.3f}" if metrics["bias"] is not None else "n/a"
         rmse = f"{metrics['rmse']:.3f}" if metrics["rmse"] is not None else "n/a"
         mean_se = (
@@ -208,8 +219,10 @@ def _markdown(result: dict[str, Any]) -> str:
             else "n/a"
         )
         lines.append(
-            f"| {method} | {metrics['successful']}/{metrics['replicates']} | {coverage_text} | "
-            f"{interval_text} | {bias} | {rmse} | {mean_se} | {mean_width} |"
+            f"| {method} | {metrics['successful']}/{metrics['attempted_count']} | "
+            f"{metrics['failure_count']}/{metrics['attempted_count']} "
+            f"({failure_rate_text}) | {coverage_text} | {interval_text} | "
+            f"{usable_coverage_text} | {bias} | {rmse} | {mean_se} | {mean_width} |"
         )
     lines.extend(["", "## Limits", ""])
     lines.extend(f"- {item}" for item in protocol["limits"])

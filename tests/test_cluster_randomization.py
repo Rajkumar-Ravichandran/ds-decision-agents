@@ -261,6 +261,11 @@ def test_rejects_treatment_that_varies_inside_cluster() -> None:
         ),
         (
             pd.DataFrame({"site": [1, 2, 3, 4], "t": [1, 1, 0, 0], "y": [1, 2, 3, 4]}),
+            {"null_effect": True},
+            "null_effect must be finite",
+        ),
+        (
+            pd.DataFrame({"site": [1, 2, 3, 4], "t": [1, 1, 0, 0], "y": [1, 2, 3, 4]}),
             {"max_assignments": 250_001},
             "must not exceed the safety cap",
         ),
@@ -275,6 +280,14 @@ def test_rejects_non_finite_outcomes() -> None:
     data = pd.DataFrame({"site": [1, 2], "t": [1, 0], "y": [float("inf"), 2.0]})
 
     with pytest.raises(ValueError, match="finite numeric"):
+        cluster_randomization_test(data, "t", "y", "site")
+
+
+def test_rejects_duplicate_dataframe_columns() -> None:
+    data = pd.DataFrame({"site": [1, 2, 3, 4], "t": [1, 1, 0, 0], "y": [1, 2, 3, 4]})
+    data.insert(1, "t", data["t"], allow_duplicates=True)
+
+    with pytest.raises(ValueError, match="duplicate column names"):
         cluster_randomization_test(data, "t", "y", "site")
 
 

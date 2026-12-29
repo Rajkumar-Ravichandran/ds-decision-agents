@@ -21,6 +21,8 @@ class TreatmentAllocationResult:
     decisions: pd.Series
     budget: float
     max_treated: int
+    group_column: str | None
+    max_treated_per_group: int | None
     expected_benefit: float
     treatment_cost: float
     expected_net_benefit: float
@@ -38,6 +40,8 @@ class TreatmentAllocationResult:
             "decisions": self.decisions.astype(int).tolist(),
             "budget": self.budget,
             "max_treated": self.max_treated,
+            "group_column": self.group_column,
+            "max_treated_per_group": self.max_treated_per_group,
             "selected_count": self.selected_count,
             "expected_benefit": self.expected_benefit,
             "treatment_cost": self.treatment_cost,
@@ -76,13 +80,16 @@ def allocate_treatment(
     treatment_cost: str,
     budget: float,
     max_treated: int | None = None,
+    group_column: str | None = None,
+    max_treated_per_group: int | None = None,
 ) -> TreatmentAllocationResult:
     """Maximize additive estimated net benefit under cost and treatment-count limits.
 
     Each row is one candidate for one treatment decision. ``expected_benefit`` and
     ``treatment_cost`` must use the same units. The optimizer chooses a subset that maximizes
     their difference while keeping total cost within ``budget`` and count within ``max_treated``.
-    It selects no candidates with non-positive estimated net benefit.
+    When both ``group_column`` and ``max_treated_per_group`` are supplied, it also limits the
+    selected rows in each group. It selects no candidates with non-positive estimated net benefit.
 
     This function does not estimate causal effects or validate their identification. Callers must
     supply benefits from a defensible model and evaluate a frozen policy on independent data, for
@@ -101,6 +108,28 @@ def allocate_treatment(
     elif isinstance(max_treated, bool) or not isinstance(max_treated, Integral) or max_treated < 0:
         raise ValueError("max_treated must be a non-negative integer or None")
     max_treated = min(int(max_treated), len(candidates))
+
+    if (group_column is None) != (max_treated_per_group is None):
+        raise ValueError("group_column and max_treated_per_group must be supplied together")
+    group_codes: np.ndarray | None = None
+    if group_column is not None:
+        if not isinstance(group_column, str) or not group_column.strip():
+            raise ValueError("group_column must be a non-empty column name")
+        if list(candidates.columns).count(group_column) != 1:
+            raise ValueError(f"column {group_column!r} must exist exactly once")
+        if (
+            isinstance(max_treated_per_group, bool)
+            or not isinstance(max_treated_per_group, Integral)
+            or max_treated_per_group < 0
+        ):
+            raise ValueError("max_treated_per_group must be a non-negative integer")
+        if candidates[group_column].isna().any():
+            raise ValueError(f"group column {group_column!r} must not contain missing values")
+        try:
+            group_codes, _ = pd.factorize(candidates[group_column], sort=False)
+        except (TypeError, ValueError):
+            raise ValueError("group values must be scalar and hashable") from None
+        max_treated_per_group = min(int(max_treated_per_group), len(candidates))
 
     benefits = _numeric_column(candidates, expected_benefit)
     costs = _numeric_column(candidates, treatment_cost, nonnegative=True)
@@ -122,6 +151,11 @@ def allocate_treatment(
         if max_treated < len(candidates):
             rows.append(csr_array(np.ones((1, len(eligible)), dtype=float)))
             limits.append(float(max_treated))
+        if group_codes is not None:
+            for code in np.unique(group_codes[eligible]):
+                group_row = (group_codes[eligible] == code).astype(float)
+                rows.append(csr_array(group_row.reshape(1, -1)))
+                limits.append(float(max_treated_per_group))
         constraints = LinearConstraint(vstack(rows, format="csr"), -np.inf, limits)
         result = milp(
             c=-active_net,
@@ -143,6 +177,15 @@ def allocate_treatment(
         )
         if exact_cost > Decimal(str(budget)) or selected_count > max_treated:
             raise RuntimeError("treatment allocation solver returned an infeasible solution")
+        if group_codes is not None and max_treated_per_group is not None:
+            selected_group_codes = group_codes[selected_positions]
+            if any(
+                np.count_nonzero(selected_group_codes == code) > max_treated_per_group
+                for code in np.unique(selected_group_codes)
+            ):
+                raise RuntimeError(
+                    "treatment allocation solver returned a group-infeasible solution"
+                )
         decisions[eligible] = active_decisions
         gap = getattr(result, "mip_gap", None)
         if gap is not None and math.isfinite(float(gap)):
@@ -161,6 +204,8 @@ def allocate_treatment(
         decisions=policy,
         budget=budget,
         max_treated=max_treated,
+        group_column=group_column,
+        max_treated_per_group=max_treated_per_group,
         expected_benefit=total_benefit,
         treatment_cost=total_cost,
         expected_net_benefit=float(exact_benefit - exact_total_cost),

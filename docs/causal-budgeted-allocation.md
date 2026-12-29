@@ -5,6 +5,11 @@ It uses a mixed-integer linear program to maximize total estimated net benefit u
 budget and an optional treatment-count limit. The solver can select different combinations when
 unit costs differ. It does not choose a simple score cutoff.
 
+Use `group_column` and `max_treated_per_group` together to limit selections within each group.
+The group column must exist once and contain no missing values. The cap must be a non-negative
+integer. Group caps apply in addition to `budget` and `max_treated`. They are operational
+constraints, not fairness guarantees.
+
 ## Example
 
 ```python
@@ -16,6 +21,7 @@ candidates = pd.DataFrame(
     {
         "estimated_incremental_value": [34.0, 20.0, 18.0, 12.0],
         "intervention_cost": [20.0, 8.0, 7.0, 4.0],
+        "region": ["west", "west", "east", "east"],
     },
     index=["account-a", "account-b", "account-c", "account-d"],
 )
@@ -26,6 +32,8 @@ plan = allocate_treatment(
     treatment_cost="intervention_cost",
     budget=15.0,
     max_treated=3,
+    group_column="region",
+    max_treated_per_group=1,
 )
 
 print(plan.decisions)
@@ -68,12 +76,12 @@ evaluation = cross_fitted_policy_value(
 - The optimizer does not estimate benefits or prove causal identification.
 - The objective assumes additive value across candidates. It does not model interference or
   interactions between treatment decisions.
-- The function has no fairness constraints. Do not infer that a budget-optimal allocation is fair.
+- Group caps control treatment capacity by the supplied column. They do not establish fairness.
 - Missing or non-finite estimates fail validation. They are not imputed or silently removed.
 - Treatment costs must be non-negative. A candidate with zero or negative estimated net benefit
   is not selected.
 - Solver success does not remove uncertainty in the estimated benefit inputs.
 
-The implementation uses `scipy.optimize.milp` with HiGHS. The returned optimality gap is zero for
-the solver's optimal status. The module raises an error if the solver does not prove an optimum or
-returns a solution that violates the budget or capacity limit.
+The implementation uses `scipy.optimize.milp` with HiGHS. It reports the solver's MIP gap when
+available. The module raises an error if the solver does not report an optimum or returns a
+solution that violates the budget, total capacity, or group capacity limits.

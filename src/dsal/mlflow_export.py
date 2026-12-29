@@ -145,6 +145,8 @@ def _parameters(config: dict[str, Any]) -> dict[str, str]:
 def _metrics(summary: dict[str, Any]) -> dict[str, float]:
     metrics: dict[str, float] = {}
     for name, value in _scalar_values(summary).items():
+        if _is_sensitive_key(name):
+            continue
         if isinstance(value, bool) or not isinstance(value, Real):
             continue
         numeric = float(value)
@@ -209,7 +211,7 @@ def _sqlite_database_path(uri: str) -> Path | None:
 
 
 def _ensure_private_sqlite_parent(database_path: Path) -> None:
-    """Create missing SQLite directories and database files with owner-only access."""
+    """Create private SQLite paths and enforce owner-only database modes on POSIX."""
     pending: list[Path] = []
     current = database_path.parent
     while not current.exists():
@@ -226,6 +228,17 @@ def _ensure_private_sqlite_parent(database_path: Path) -> None:
     try:
         descriptor = os.open(database_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
+        if database_path.is_symlink():
+            raise ValueError("SQLite tracking database must not be a symbolic link") from None
+        if not database_path.is_file():
+            raise ValueError("SQLite tracking database path must be a regular file") from None
+        if os.name == "posix":
+            try:
+                os.chmod(database_path, 0o600)
+            except OSError as exc:
+                raise PermissionError(
+                    "cannot set owner-only permissions on the SQLite tracking database"
+                ) from exc
         return
     else:
         os.close(descriptor)

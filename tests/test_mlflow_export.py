@@ -121,7 +121,11 @@ def test_local_success_logs_scalar_params_metrics_fingerprint_and_safe_artifacts
     exporter: tuple[Any, FakeMLflow], tmp_path: Path
 ) -> None:
     module, fake = exporter
-    write_run(tmp_path, "local-run")
+    run_dir = write_run(tmp_path, "local-run")
+    summary_path = run_dir / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["access_token"] = 123456
+    summary_path.write_text(json.dumps(summary), encoding="utf-8")
 
     result = module.log_runs_to_mlflow(
         ["local-run"], tracking_uri=f"sqlite:///{tmp_path / 'mlflow.db'}", runs_dir=tmp_path
@@ -140,6 +144,7 @@ def test_local_success_logs_scalar_params_metrics_fingerprint_and_safe_artifacts
         }
     ]
     assert fake.metrics == [{"accuracy": 0.875, "n_cases": 40.0, "false_ship_rate": 0.0}]
+    assert "access_token" not in fake.metrics[0]
     assert fake.tags == [
         {
             "dsal.run_name": "local-run",
@@ -247,6 +252,37 @@ def test_default_sqlite_database_parent_is_created(
     assert module.DEFAULT_TRACKING_DB.parent.is_dir()
     assert fake.tracking_uri == "file:///previous-store"
     assert fake.tracking_uri_calls[-2] == f"sqlite:///{module.DEFAULT_TRACKING_DB}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file mode check")
+def test_existing_sqlite_database_is_restricted_to_owner(
+    exporter: tuple[Any, FakeMLflow], tmp_path: Path
+) -> None:
+    module, _ = exporter
+    database = tmp_path / "existing.db"
+    database.write_bytes(b"existing local tracking data")
+    database.chmod(0o644)
+
+    module._ensure_private_sqlite_parent(database)
+
+    assert database.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX symbolic-link check")
+def test_sqlite_database_symbolic_link_is_rejected(
+    exporter: tuple[Any, FakeMLflow], tmp_path: Path
+) -> None:
+    module, _ = exporter
+    target = tmp_path / "outside.db"
+    target.write_bytes(b"existing local tracking data")
+    target.chmod(0o644)
+    link = tmp_path / "tracking.db"
+    link.symlink_to(target)
+
+    with pytest.raises(ValueError, match="must not be a symbolic link"):
+        module._ensure_private_sqlite_parent(link)
+
+    assert target.stat().st_mode & 0o777 == 0o644
 
 
 def test_tracking_uri_is_restored_when_logging_fails(

@@ -55,8 +55,9 @@ values, finite numeric summary metrics, the source fingerprint, and sanitized co
 artifacts. It omits free text from summary artifacts and never logs `events.jsonl` or
 `results.jsonl`. A non-local tracking URI requires `--allow-remote` or `allow_remote=True`, because
 it sends the selected metadata and artifacts to that service. On POSIX systems, the exporter creates
-missing local database folders with owner-only access and new database files with owner read/write
-access. It does not change permissions on existing paths.
+missing local database folders with owner-only access and sets existing or new database files to
+owner read/write access. It rejects a database path that is a symbolic link. Other operating systems
+use their inherited file permissions. On those systems, use a directory that has a user-only ACL.
 
 `decide practice-causal --socratic` asks whether the scenario can identify a causal effect. It gives
 a hint after the first miss, gives another evidence cue after the second miss, then asks one re-check

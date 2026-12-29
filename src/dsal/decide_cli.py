@@ -338,5 +338,31 @@ def report_cmd(
     console.print(text)
 
 
+@app.command("mlflow-log")
+def mlflow_log_cmd(
+    runs: list[str] = typer.Argument(..., help="Completed run names to import."),
+    experiment: str = typer.Option("ds-decision-agents", help="MLflow experiment name."),
+    tracking_uri: str = typer.Option(
+        "", help="Tracking store URI. The default is a local SQLite database."
+    ),
+    allow_remote: bool = typer.Option(
+        False, help="Allow a non-local tracking URI. This sends selected metadata to that service."
+    ),
+) -> None:
+    """Import completed run summaries into a local or explicitly approved MLflow store."""
+    from dsal.mlflow_export import log_runs_to_mlflow
+
+    try:
+        results = log_runs_to_mlflow(
+            runs,
+            experiment_name=experiment,
+            tracking_uri=tracking_uri or None,
+            allow_remote=allow_remote,
+        )
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    console.print_json(data=results)
+
+
 if __name__ == "__main__":
     app()

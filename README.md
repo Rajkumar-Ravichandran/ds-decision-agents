@@ -45,6 +45,19 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
 `summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.
 
+### Optional local MLflow export
+
+Install the optional exporter with `uv sync --locked --group dev --extra mlflow`. Then call
+`uv run decide mlflow-log RUN_NAME` to log a completed run to a local SQLite-backed MLflow store at
+`~/.cache/ds-agent-lab/mlflow.db`. You can also call
+`dsal.mlflow_export.log_runs_to_mlflow([...])` from Python. The exporter records scalar config
+values, finite numeric summary metrics, the source fingerprint, and sanitized config and summary
+artifacts. It omits free text from summary artifacts and never logs `events.jsonl` or
+`results.jsonl`. A non-local tracking URI requires `--allow-remote` or `allow_remote=True`, because
+it sends the selected metadata and artifacts to that service. On POSIX systems, the exporter creates
+missing local database folders with owner-only access and new database files with owner read/write
+access. It does not change permissions on existing paths.
+
 `decide practice-causal --socratic` asks whether the scenario can identify a causal effect. It gives
 a hint after the first miss, gives another evidence cue after the second miss, then asks one re-check
 question before it reveals the design label. It shows the explanation after the re-check answer.

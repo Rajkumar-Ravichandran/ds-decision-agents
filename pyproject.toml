@@ -18,6 +18,9 @@ dependencies = [
     "python-dotenv>=1.0",
 ]
 
+[project.optional-dependencies]
+mlflow = ["mlflow>=3.19.0,<4"]
+
 [project.scripts]
 decide = "dsal.decide_cli:app"
 

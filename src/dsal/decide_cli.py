@@ -211,13 +211,26 @@ def abtest_cluster_plan_cmd(
     icc: float = typer.Option(..., min=0, max=1, help="Within-cluster intraclass correlation."),
     alpha: float = typer.Option(0.05, min=0.000001, max=0.999999),
     power: float = typer.Option(0.8, min=0.000001, max=0.999999),
+    participant_retention: float = typer.Option(
+        1.0,
+        min=0.000001,
+        max=1.0,
+        help="Expected fraction of enrolled participants with an observed primary outcome.",
+    ),
 ) -> None:
     """Plan a balanced, equal-size cluster-randomized experiment."""
     from dsal.abtest.stats_tools import required_clusters_per_arm
 
     try:
         result = required_clusters_per_arm(
-            baseline_mean, sd, mde_relative, cluster_size, icc, alpha, power
+            baseline_mean,
+            sd,
+            mde_relative,
+            cluster_size,
+            icc,
+            alpha,
+            power,
+            participant_retention,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc

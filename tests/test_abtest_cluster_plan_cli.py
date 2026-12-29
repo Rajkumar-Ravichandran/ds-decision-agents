@@ -22,6 +22,8 @@ def test_cluster_plan_cli_returns_power_plan_as_json() -> None:
             "12",
             "--icc",
             "0.10",
+            "--participant-retention",
+            "0.85",
         ],
     )
 
@@ -31,6 +33,11 @@ def test_cluster_plan_cli_returns_power_plan_as_json() -> None:
     assert report["clusters_per_arm"] >= 2
     assert report["target_power"] == 0.8
     assert report["achieved_power"] >= report["target_power"]
+    assert report["participant_retention"] == 0.85
+    assert report["enrollment_cluster_size"] == 15
+    assert report["total_enrollment_individuals"] == (
+        report["total_clusters"] * report["enrollment_cluster_size"]
+    )
 
 
 def test_cluster_plan_cli_rejects_invalid_icc() -> None:

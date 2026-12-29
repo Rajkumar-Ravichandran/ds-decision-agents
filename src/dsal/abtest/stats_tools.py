@@ -125,6 +125,7 @@ def required_clusters_per_arm(
     icc: float,
     alpha: float = 0.05,
     power: float = 0.8,
+    participant_retention: float = 1.0,
 ) -> dict[str, Any]:
     """Plan a balanced two-arm cluster-mean t test with equal cluster sizes.
 
@@ -135,7 +136,19 @@ def required_clusters_per_arm(
     _validate_cluster_power_inputs(
         baseline_mean, sd, mde_relative, cluster_size, icc, alpha, power
     )
+    _validate_participant_retention(participant_retention)
     cluster_size = int(cluster_size)
+    if participant_retention < cluster_size / MAX_PLANNED_CLUSTER_SIZE:
+        raise ClusterPlanningLimitError(
+            "participant_retention requires an enrollment cluster size above "
+            f"{MAX_PLANNED_CLUSTER_SIZE}"
+        )
+    enrollment_cluster_size = math.ceil(cluster_size / participant_retention)
+    if enrollment_cluster_size > MAX_PLANNED_CLUSTER_SIZE:
+        raise ClusterPlanningLimitError(
+            "participant_retention requires an enrollment cluster size above "
+            f"{MAX_PLANNED_CLUSTER_SIZE}"
+        )
     delta = abs(baseline_mean * mde_relative)
     if not math.isfinite(delta) or delta == 0:
         raise ValueError("absolute effect size must be finite and non-zero")
@@ -173,6 +186,11 @@ def required_clusters_per_arm(
         "cluster_size": cluster_size,
         "individuals_per_arm": required * cluster_size,
         "total_individuals": 2 * required * cluster_size,
+        "participant_retention": participant_retention,
+        "enrollment_cluster_size": enrollment_cluster_size,
+        "expected_retained_cluster_size": enrollment_cluster_size * participant_retention,
+        "enrollment_individuals_per_arm": required * enrollment_cluster_size,
+        "total_enrollment_individuals": 2 * required * enrollment_cluster_size,
         "individual_sd": sd,
         "cluster_mean_sd": cluster_sd,
         "icc": icc,
@@ -295,6 +313,14 @@ def _validate_cluster_power_inputs(
         raise ValueError(f"cluster_size must be at most {MAX_PLANNED_CLUSTER_SIZE}")
     if not _is_finite_real(icc) or not 0 <= icc <= 1:
         raise ValueError("icc must be a finite number between 0 and 1")
+
+
+def _validate_participant_retention(participant_retention: float) -> None:
+    if (
+        not _is_finite_real(participant_retention)
+        or not 0 < participant_retention <= 1
+    ):
+        raise ValueError("participant_retention must be a finite number greater than 0 and at most 1")
 
 
 def _validate_design_inputs(

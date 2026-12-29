@@ -544,6 +544,33 @@ def test_cluster_power_responds_to_icc_and_cluster_size():
     assert perfect_icc_small["clusters_per_arm"] == perfect_icc_large["clusters_per_arm"]
 
 
+def test_cluster_plan_reports_retention_adjusted_enrollment_without_changing_power():
+    complete_case = st.required_clusters_per_arm(50, 10, 0.10, 12, 0.10)
+    retained = st.required_clusters_per_arm(
+        50, 10, 0.10, 12, 0.10, participant_retention=0.85
+    )
+
+    assert retained["clusters_per_arm"] == complete_case["clusters_per_arm"]
+    assert retained["achieved_power"] == complete_case["achieved_power"]
+    assert retained["cluster_size"] == 12
+    assert retained["participant_retention"] == 0.85
+    assert retained["enrollment_cluster_size"] == 15
+    assert retained["expected_retained_cluster_size"] == pytest.approx(12.75)
+    assert retained["total_individuals"] == 2 * retained["clusters_per_arm"] * 12
+    assert retained["total_enrollment_individuals"] == 2 * retained["clusters_per_arm"] * 15
+
+
+@pytest.mark.parametrize("retention", [0, -0.1, 1.01, float("nan"), float("inf"), True])
+def test_cluster_plan_rejects_invalid_participant_retention(retention):
+    with pytest.raises(ValueError, match="participant_retention"):
+        st.required_clusters_per_arm(50, 10, 0.10, 12, 0.10, participant_retention=retention)
+
+
+def test_cluster_plan_rejects_retention_that_exceeds_enrollment_limit():
+    with pytest.raises(st.ClusterPlanningLimitError, match="enrollment cluster size"):
+        st.required_clusters_per_arm(50, 10, 0.10, 12, 0.10, participant_retention=1e-9)
+
+
 def test_cluster_power_sensitivity_reports_each_assumption_and_both_resource_views():
     report = st.cluster_power_sensitivity(50, 10, 0.10, [8, 12, 24], [0.02, 0.10, 0.20])
 

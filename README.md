@@ -34,7 +34,7 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 |---|---|
 | `decide abtest --name RUN [--model rules]` | Experimentation agent over 45 scenarios (5 per trap family); `rules` runs the decision-tree reference |
 | `decide abtest-plan --input examples/experiment-portfolio.json` | Schedule preregistered experiments against sample-size, engineering, audience, and concurrency limits |
-| `decide abtest-cluster-plan --baseline-mean M --sd SD --mde-relative R --cluster-size N --icc ICC` | Plan a balanced two-arm experiment with equal-size clusters and a cluster-mean t test |
+| `decide abtest-cluster-plan --baseline-mean M --sd SD --mde-relative R --cluster-size N --icc ICC [--participant-retention Q]` | Plan a balanced cluster-mean t test and estimate enrollment totals for participant loss |
 | `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
 | `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
 | `decide practice-causal [--tier standard|hard] [--rounds 5] [--socratic]` | Interactive causal cases with deterministic scoring; `--socratic` adds one design-identification check before each tool exercise |

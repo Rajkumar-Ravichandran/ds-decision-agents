@@ -85,3 +85,58 @@ evaluation = cross_fitted_policy_value(
 The implementation uses `scipy.optimize.milp` with HiGHS. It reports the solver's MIP gap when
 available. The module raises an error if the solver does not report an optimum or returns a
 solution that violates the budget, total capacity, or group capacity limits.
+
+## Allocate with benefit uncertainty
+
+`allocate_treatment_risk_adjusted` accepts joint bootstrap or posterior benefit draws instead of
+one point estimate per candidate. Each row of `benefit_draws` is one draw, and each column matches
+one candidate row. Keep all candidates in a draw together. This preserves estimated dependence
+between candidate benefits when the optimizer scores portfolio downside.
+
+The objective is a weighted blend of mean net benefit and empirical lower-tail conditional value
+at risk (CVaR):
+
+```text
+(1 - risk_aversion) * mean(net benefit)
++ risk_aversion * mean(lowest tail_probability fraction of net benefit)
+```
+
+The optimizer uses the same budget, count, and optional group-cap constraints as the point-estimate
+allocator. Costs are fixed and are subtracted in every draw. The reported CVaR uses fractional
+weight at the boundary when the requested tail contains a non-integer number of draws.
+
+```python
+import numpy as np
+import pandas as pd
+
+from dsal.causal.allocation import allocate_treatment_risk_adjusted
+
+candidates = pd.DataFrame(
+    {"intervention_cost": [0.0, 0.0]},
+    index=["volatile-option", "stable-option"],
+)
+joint_benefit_draws = np.array(
+    [
+        [100.0, 40.0],
+        [0.0, 40.0],
+    ]
+)
+plan = allocate_treatment_risk_adjusted(
+    candidates,
+    benefit_draws=joint_benefit_draws,
+    treatment_cost="intervention_cost",
+    budget=0.0,
+    max_treated=1,
+    risk_aversion=0.75,
+    tail_probability=0.5,
+)
+print(plan.decisions)
+print(plan.to_dict())
+```
+
+`risk_aversion=0` optimizes mean value and matches `allocate_treatment` when the draws all equal
+the point estimates. `risk_aversion=1` optimizes only lower-tail CVaR. These are user-selected
+trade-offs, not automatically calibrated risk preferences. The empirical CVaR is only as useful
+as the benefit-draw procedure and its assumptions. It does not provide a guarantee about future
+outcomes. Freeze the resulting policy and evaluate it on independent data with
+`cross_fitted_policy_value` when its identification assumptions are credible.

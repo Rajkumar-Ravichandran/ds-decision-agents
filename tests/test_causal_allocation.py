@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from dsal.causal.allocation import allocate_treatment
+from dsal.causal.allocation import allocate_treatment, allocate_treatment_risk_adjusted
 
 
 def test_allocation_maximizes_net_benefit_under_budget_and_capacity() -> None:
@@ -67,6 +67,161 @@ def test_allocation_matches_exhaustive_oracle_on_small_cases() -> None:
         assert result.expected_net_benefit == pytest.approx(max(feasible_values), abs=1e-8)
         assert result.treatment_cost <= budget + 1e-8
         assert result.selected_count <= max_treated
+
+
+def test_risk_adjusted_allocation_can_trade_mean_for_downside_protection() -> None:
+    candidates = pd.DataFrame({"cost": [0.0, 0.0]}, index=["volatile", "stable"])
+    draws = np.array([[100.0, 40.0], [0.0, 40.0]])
+
+    mean_plan = allocate_treatment_risk_adjusted(
+        candidates,
+        benefit_draws=draws,
+        treatment_cost="cost",
+        budget=0,
+        max_treated=1,
+        risk_aversion=0,
+        tail_probability=0.5,
+    )
+    downside_plan = allocate_treatment_risk_adjusted(
+        candidates,
+        benefit_draws=draws,
+        treatment_cost="cost",
+        budget=0,
+        max_treated=1,
+        risk_aversion=1,
+        tail_probability=0.5,
+    )
+
+    assert mean_plan.decisions.tolist() == [1, 0]
+    assert mean_plan.expected_net_benefit == pytest.approx(50)
+    assert mean_plan.lower_tail_cvar == pytest.approx(0)
+    assert downside_plan.decisions.tolist() == [0, 1]
+    assert downside_plan.expected_net_benefit == pytest.approx(40)
+    assert downside_plan.lower_tail_cvar == pytest.approx(40)
+    assert downside_plan.risk_adjusted_value == pytest.approx(40)
+    assert downside_plan.treatment_cost == 0
+    assert downside_plan.unused_budget == 0
+    json.dumps(downside_plan.to_dict(), allow_nan=False)
+
+
+def test_risk_adjusted_allocation_matches_exhaustive_oracle_with_group_caps() -> None:
+    rng = np.random.default_rng(807)
+    draws = rng.normal(loc=5, scale=8, size=(8, 6))
+    costs = np.array([2.0, 1.0, 3.0, 2.0, 1.0, 4.0])
+    groups = np.array(["A", "A", "B", "B", "C", "C"])
+    budget = 8.0
+    max_treated = 4
+    group_cap = 2
+    risk_aversion = 0.65
+    tail_probability = 0.25
+    candidates = pd.DataFrame({"cost": costs, "group": groups})
+
+    result = allocate_treatment_risk_adjusted(
+        candidates,
+        benefit_draws=draws,
+        treatment_cost="cost",
+        budget=budget,
+        max_treated=max_treated,
+        group_column="group",
+        max_treated_per_group=group_cap,
+        risk_aversion=risk_aversion,
+        tail_probability=tail_probability,
+    )
+
+    feasible_scores = []
+    for count in range(max_treated + 1):
+        for selected in itertools.combinations(range(len(costs)), count):
+            if sum(costs[index] for index in selected) > budget:
+                continue
+            if any(sum(groups[index] == group for index in selected) > group_cap for group in groups):
+                continue
+            portfolio = (draws[:, selected] - costs[list(selected)]).sum(axis=1)
+            mean = float(portfolio.mean())
+            tail_count = tail_probability * len(portfolio)
+            ordered = np.sort(portfolio)
+            whole = int(tail_count)
+            cvar = (ordered[:whole].sum() + (tail_count - whole) * ordered[whole]) / tail_count
+            feasible_scores.append((1 - risk_aversion) * mean + risk_aversion * cvar)
+
+    assert result.risk_adjusted_value == pytest.approx(max(feasible_scores), abs=1e-8)
+    selected_mask = result.decisions.to_numpy(dtype=bool)
+    realized_net = (draws[:, selected_mask] - costs[selected_mask]).sum(axis=1)
+    assert result.expected_net_benefit == pytest.approx(float(realized_net.mean()))
+    assert float(result.decisions.to_numpy() @ costs) <= budget
+
+
+def test_risk_adjusted_mean_mode_matches_expected_benefit_allocator() -> None:
+    candidates = pd.DataFrame(
+        {"cost": [2.0, 1.0, 3.0], "benefit": [7.0, 4.0, 8.0]}
+    )
+    draws = np.repeat(candidates["benefit"].to_numpy()[None, :], repeats=4, axis=0)
+    expected = allocate_treatment(
+        candidates,
+        expected_benefit="benefit",
+        treatment_cost="cost",
+        budget=4,
+        max_treated=2,
+    )
+    actual = allocate_treatment_risk_adjusted(
+        candidates,
+        benefit_draws=draws,
+        treatment_cost="cost",
+        budget=4,
+        max_treated=2,
+        risk_aversion=0,
+    )
+    assert actual.decisions.tolist() == expected.decisions.tolist()
+    assert actual.expected_net_benefit == pytest.approx(expected.expected_net_benefit)
+
+
+def test_risk_adjusted_cvar_uses_fractional_boundary_weight() -> None:
+    candidates = pd.DataFrame({"cost": [0.0]})
+    result = allocate_treatment_risk_adjusted(
+        candidates,
+        benefit_draws=np.array([[1.0], [2.0], [3.0], [4.0]]),
+        treatment_cost="cost",
+        budget=0,
+        risk_aversion=1,
+        tail_probability=0.375,
+    )
+    assert result.decisions.tolist() == [1]
+    assert result.lower_tail_cvar == pytest.approx(4 / 3)
+
+
+@pytest.mark.parametrize(
+    ("draws", "message"),
+    [
+        (np.array([1.0, 2.0]), "numeric matrix"),
+        (np.array([[1.0], [2.0]]), "column count"),
+        (np.array([[1.0, np.nan], [2.0, 3.0]]), "finite values"),
+        (np.array([[True, False], [False, True]]), "numeric matrix"),
+    ],
+)
+def test_risk_adjusted_allocation_rejects_invalid_draws(draws: np.ndarray, message: str) -> None:
+    candidates = pd.DataFrame({"cost": [0.0, 0.0]})
+    with pytest.raises(ValueError, match=message):
+        allocate_treatment_risk_adjusted(
+            candidates, benefit_draws=draws, treatment_cost="cost", budget=1
+        )
+
+
+@pytest.mark.parametrize(
+    ("risk_aversion", "tail_probability"),
+    [(True, 0.1), (1.1, 0.1), (0.5, 0), (0.5, 1.1)],
+)
+def test_risk_adjusted_allocation_validates_risk_parameters(
+    risk_aversion: object, tail_probability: object
+) -> None:
+    candidates = pd.DataFrame({"cost": [0.0]})
+    with pytest.raises(ValueError, match="risk_aversion|tail_probability"):
+        allocate_treatment_risk_adjusted(
+            candidates,
+            benefit_draws=np.array([[1.0], [2.0]]),
+            treatment_cost="cost",
+            budget=1,
+            risk_aversion=risk_aversion,
+            tail_probability=tail_probability,
+        )
 
 
 def test_allocation_skips_nonpositive_net_benefits_and_preserves_duplicate_index() -> None:

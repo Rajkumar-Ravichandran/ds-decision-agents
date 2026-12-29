@@ -60,6 +60,8 @@ def cluster_randomization_test(
     """
     if not isinstance(df, pd.DataFrame) or df.empty:
         raise ValueError("df must be a non-empty pandas DataFrame")
+    if not df.columns.is_unique:
+        raise ValueError("df must not contain duplicate column names")
     names = (treatment, outcome, cluster) + ((block,) if block is not None else ())
     if any(not isinstance(name, str) or not name.strip() for name in names):
         raise ValueError("treatment, outcome, and cluster must be non-empty column names")
@@ -70,6 +72,8 @@ def cluster_randomization_test(
         raise KeyError(f"Unknown columns: {missing}")
     if df[list(names)].isna().any().any():
         raise ValueError("treatment, outcome, cluster, and block values must not be missing")
+    if isinstance(null_effect, (bool, np.bool_)):
+        raise ValueError("null_effect must be finite")
     try:
         null_effect = float(null_effect)
     except (TypeError, ValueError) as exc:
@@ -149,8 +153,7 @@ def cluster_randomization_test(
             for block_code in range(len(block_labels))
         ]
     n_assignments = math.prod(
-        math.comb(len(indices), block_treated_count)
-        for indices, block_treated_count in blocks
+        math.comb(len(indices), block_treated_count) for indices, block_treated_count in blocks
     )
     if n_assignments > max_assignments:
         raise ValueError(
@@ -167,17 +170,13 @@ def cluster_randomization_test(
         if cluster_block_codes is None:
             assignment_indices = _assignment_indices(n_clusters, treated_clusters)
         else:
-            assignment_indices = np.empty(
-                (n_assignments, treated_clusters), dtype=np.int32
-            )
+            assignment_indices = np.empty((n_assignments, treated_clusters), dtype=np.int32)
             assignment_options = [
                 combinations(indices.tolist(), block_treated_count)
                 for indices, block_treated_count in blocks
             ]
             for row_index, selected_by_block in enumerate(product(*assignment_options)):
-                assignment_indices[row_index] = tuple(
-                    chain.from_iterable(selected_by_block)
-                )
+                assignment_indices[row_index] = tuple(chain.from_iterable(selected_by_block))
         permuted = _differences_in_means(
             outcome_sum_by_cluster,
             size_by_cluster,
@@ -211,6 +210,95 @@ def cluster_randomization_test(
         method="exact fixed-count cluster randomization test of a sharp additive-effect null",
         block_column=block,
         blocks=None if cluster_block_codes is None else len(blocks),
+    )
+
+
+def did_randomization_test(
+    df: pd.DataFrame,
+    unit: str,
+    time: str,
+    treatment: str,
+    outcome: str,
+    pre_period: object,
+    post_period: object,
+    *,
+    null_effect: float = 0.0,
+    alternative: Alternative = "two-sided",
+    max_assignments: int = MAX_EXACT_ASSIGNMENTS,
+    block: str | None = None,
+) -> RandomizationTestResult:
+    """Run an exact DiD randomization test for a sharp additive effect.
+
+    This method accepts a balanced two-period panel with one row per unit and period.
+    Treatment must be zero before intervention and constant by unit afterward. It tests
+    the sharp null that every treated unit has the same additive effect, under complete
+    or blocked fixed-count random assignment of units. It does not support observational
+    DiD, staggered treatment, unbalanced panels, or heterogeneous-effect nulls.
+    """
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        raise ValueError("df must be a non-empty pandas DataFrame")
+    if not df.columns.is_unique:
+        raise ValueError("df must not contain duplicate column names")
+    names = (unit, time, treatment, outcome) + ((block,) if block is not None else ())
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError("unit, time, treatment, and outcome must be non-empty column names")
+    if len(set(names)) != len(names):
+        raise ValueError("unit, time, treatment, outcome, and block must name different columns")
+    missing = [name for name in names if name not in df.columns]
+    if missing:
+        raise KeyError(f"Unknown columns: {missing}")
+    if df[list(names)].isna().any().any():
+        raise ValueError("unit, time, treatment, outcome, and block values must not be missing")
+    if pre_period == post_period:
+        raise ValueError("pre_period and post_period must be different")
+    if set(df[time].unique()) != {pre_period, post_period}:
+        raise ValueError("time must contain exactly the specified pre- and post-period values")
+    if df.duplicated([unit, time]).any():
+        raise ValueError("each unit must have exactly one row in each period")
+    if df.groupby(unit, sort=False)[time].nunique().ne(2).any():
+        raise ValueError("the panel must be balanced with both periods for each unit")
+    if block is not None and df.groupby(unit, sort=False)[block].nunique().ne(1).any():
+        raise ValueError("each unit must belong to one block across both periods")
+
+    raw_treatment = df[treatment].to_numpy()
+    if not np.isin(raw_treatment, (0, 1, False, True)).all():
+        raise ValueError("treatment must contain only 0 and 1")
+    pre = df.loc[df[time] == pre_period]
+    post = df.loc[df[time] == post_period]
+    if not np.all(pre[treatment].to_numpy() == 0):
+        raise ValueError("treatment must be zero in the pre-period")
+
+    pre = pre.set_index(unit)
+    post = post.set_index(unit).reindex(pre.index)
+    if post[treatment].isna().any():
+        raise ValueError("the panel must contain both periods for every unit")
+    pre_outcome = pd.to_numeric(pre[outcome], errors="raise").to_numpy(dtype=float)
+    post_outcome = pd.to_numeric(post[outcome], errors="raise").to_numpy(dtype=float)
+    if not np.isfinite(pre_outcome).all() or not np.isfinite(post_outcome).all():
+        raise ValueError("outcome must contain only finite numeric values")
+    difference = post_outcome - pre_outcome
+    if not np.isfinite(difference).all():
+        raise ValueError("unit-level outcome changes must be finite")
+
+    reduced = pd.DataFrame(
+        {
+            unit: pre.index.to_numpy(),
+            treatment: post[treatment].to_numpy(dtype=np.int8),
+            outcome: difference,
+        }
+    )
+    if block is not None:
+        block_by_unit = pre[block]
+        reduced[block] = block_by_unit.to_numpy()
+    return cluster_randomization_test(
+        reduced,
+        treatment=treatment,
+        outcome=outcome,
+        cluster=unit,
+        null_effect=null_effect,
+        alternative=alternative,
+        max_assignments=max_assignments,
+        block=block,
     )
 
 

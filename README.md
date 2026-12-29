@@ -345,6 +345,37 @@ zero-effect null in 13.9%, 17.9%, and 30.3% of runs. These results show nominal 
 randomized design and low power at the tested effect size, especially with few treated clusters.
 They do not validate the test for other assignment mechanisms or heterogeneous effects.
 
+`dsal.causal.randomization.did_randomization_test` applies exact randomization inference to a
+balanced two-period panel. It uses each unit's post-minus-pre change and preserves the observed
+treated-unit count, with an optional fixed count per block. Use it only when unit treatment was
+assigned by the matching complete-randomization design. It tests a sharp, constant additive-effect
+null. It does not apply to observational DiD, staggered treatment, unbalanced panels, or
+heterogeneous-effect nulls. The method returns a p-value. It does not return a confidence interval.
+
+```python
+from dsal.causal.randomization import did_randomization_test
+
+result = did_randomization_test(
+    panel,
+    unit="unit_id",
+    time="period",
+    treatment="treated_post",
+    outcome="outcome",
+    pre_period=2025,
+    post_period=2026,
+    null_effect=0.0,
+)
+```
+
+The [DiD few-treated-cluster study](docs/evaluations/few-treated-cluster-did-20261229/few-treated-cluster-did.md)
+compares the current CR1 normal interval, a `t(G − 1)` reference, and the exact design-based test.
+With 2 treated units, the normal interval covered the true effect in 77.6% of runs for 20 units
+and 72.0% for 40 units. The `t(G − 1)` interval covered 80.4% and 73.3%. Exact randomization
+inference did not reject the true sharp effect in 95.5% and 95.0% of runs. This is one balanced,
+randomized design. It does not justify a universal threshold or a general estimator change. See
+MacKinnon and Webb's [randomization inference study for DiD with few treated clusters](https://doi.org/10.1016/j.jeconom.2020.04.024)
+for broader method limits.
+
 `dsal.causal.randomization.cluster_randomization_test` provides the exact test. Use it only when
 clusters were assigned with equal probability among all allocations with the observed treated
 count. For blocked assignment, pass the block column; the test preserves each block's treated

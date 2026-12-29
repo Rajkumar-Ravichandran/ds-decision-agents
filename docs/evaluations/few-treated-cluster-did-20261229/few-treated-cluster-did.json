@@ -1,0 +1,264 @@
+{
+  "protocol": {
+    "assignment": "complete randomization with an exact treated-cluster count",
+    "cluster_counts": [
+      20,
+      40
+    ],
+    "cluster_specific_linear_trend_sd": 2.0,
+    "estimator": "two-way fixed-effects DiD with CR1 standard error clustered by unit",
+    "exact_randomization_test": "Applied only when fixed-count enumeration needs at most 10000 assignments; it tests the sharp constant additive-effect null.",
+    "individual_noise_sd": 1.0,
+    "intervals": [
+      "normal_1.96 uses the current estimator's normal critical value",
+      "t_clusters_minus_1 uses the same CR1 standard error and t(cluster_count - 1)"
+    ],
+    "limits": [
+      "Synthetic balanced panels only; each assignment cluster is one panel unit.",
+      "Treatment effects are constant. Cluster-specific linear trend shocks are independent of randomized assignment.",
+      "This does not compare CR2 or wild cluster bootstrap methods.",
+      "The exact randomization test applies only to the simulated fixed-count assignment and sharp constant-effect null.",
+      "Results apply to this data-generating process and do not set a universal cluster threshold."
+    ],
+    "periods": 4,
+    "post_periods": 2,
+    "pre_periods": 2,
+    "replicates_per_scenario": 1000,
+    "seed": 20261229,
+    "true_effect": 2.0
+  },
+  "scenarios": [
+    {
+      "clusters": 20,
+      "control_clusters": 18,
+      "exact_randomization_test": {
+        "accepted_true_effect": 955,
+        "assignment_count": 190,
+        "mean_p_value": 0.48445789473684203,
+        "nonrejection_rate_at_true_effect": 0.955,
+        "null": "sharp constant additive effect equal to the simulated true effect",
+        "tested_replicates": 1000,
+        "wilson_95": [
+          0.9403171620637766,
+          0.9662004877143683
+        ]
+      },
+      "methods": {
+        "normal_1.96": {
+          "coverage": 0.776,
+          "covered_replicates": 776,
+          "mean_estimation_error": 0.08151231041841608,
+          "mean_interval_width": 9.61290575602603,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.7491310659769607,
+            0.8007565633390129
+          ]
+        },
+        "t_clusters_minus_1": {
+          "coverage": 0.804,
+          "covered_replicates": 804,
+          "mean_estimation_error": 0.08151231041841608,
+          "mean_interval_width": 10.265516682360952,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.7782523359291924,
+            0.8274209949115903
+          ]
+        }
+      },
+      "treated_clusters": 2,
+      "treated_share": 0.1
+    },
+    {
+      "clusters": 20,
+      "control_clusters": 16,
+      "exact_randomization_test": {
+        "accepted_true_effect": 945,
+        "assignment_count": 4845,
+        "mean_p_value": 0.5005702786377709,
+        "nonrejection_rate_at_true_effect": 0.945,
+        "null": "sharp constant additive effect equal to the simulated true effect",
+        "tested_replicates": 1000,
+        "wilson_95": [
+          0.9290916123226243,
+          0.9575025726252315
+        ]
+      },
+      "methods": {
+        "normal_1.96": {
+          "coverage": 0.917,
+          "covered_replicates": 917,
+          "mean_estimation_error": -0.0682714737394672,
+          "mean_interval_width": 9.287340394500808,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.8982635048659464,
+            0.9325449785571007
+          ]
+        },
+        "t_clusters_minus_1": {
+          "coverage": 0.933,
+          "covered_replicates": 933,
+          "mean_estimation_error": -0.0682714737394672,
+          "mean_interval_width": 9.917849001562045,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.9157879467581331,
+            0.9468980803933762
+          ]
+        }
+      },
+      "treated_clusters": 4,
+      "treated_share": 0.2
+    },
+    {
+      "clusters": 20,
+      "control_clusters": 10,
+      "exact_randomization_test": {
+        "assignment_count": 184756,
+        "status": "not run because exact enumeration exceeds 10000 assignments",
+        "tested_replicates": 0
+      },
+      "methods": {
+        "normal_1.96": {
+          "coverage": 0.959,
+          "covered_replicates": 959,
+          "mean_estimation_error": -0.08000871900180144,
+          "mean_interval_width": 8.18084824059109,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.9448520067923587,
+            0.9696350289179017
+          ]
+        },
+        "t_clusters_minus_1": {
+          "coverage": 0.963,
+          "covered_replicates": 963,
+          "mean_estimation_error": -0.08000871900180144,
+          "mean_interval_width": 8.73623815951865,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.9494176025179306,
+            0.9730388191244452
+          ]
+        }
+      },
+      "treated_clusters": 10,
+      "treated_share": 0.5
+    },
+    {
+      "clusters": 40,
+      "control_clusters": 38,
+      "exact_randomization_test": {
+        "accepted_true_effect": 950,
+        "assignment_count": 780,
+        "mean_p_value": 0.5017974358974359,
+        "nonrejection_rate_at_true_effect": 0.95,
+        "null": "sharp constant additive effect equal to the simulated true effect",
+        "tested_replicates": 1000,
+        "wilson_95": [
+          0.9346861797557492,
+          0.9618697376072513
+        ]
+      },
+      "methods": {
+        "normal_1.96": {
+          "coverage": 0.72,
+          "covered_replicates": 720,
+          "mean_estimation_error": 0.0005357367957573018,
+          "mean_interval_width": 8.51834467132115,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.6913699270789491,
+            0.7469462991874067
+          ]
+        },
+        "t_clusters_minus_1": {
+          "coverage": 0.733,
+          "covered_replicates": 733,
+          "mean_estimation_error": 0.0005357367957573018,
+          "mean_interval_width": 8.790966852622132,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.7047270990046101,
+            0.7594896315411211
+          ]
+        }
+      },
+      "treated_clusters": 2,
+      "treated_share": 0.05
+    },
+    {
+      "clusters": 40,
+      "control_clusters": 32,
+      "exact_randomization_test": {
+        "assignment_count": 76904685,
+        "status": "not run because exact enumeration exceeds 10000 assignments",
+        "tested_replicates": 0
+      },
+      "methods": {
+        "normal_1.96": {
+          "coverage": 0.96,
+          "covered_replicates": 960,
+          "mean_estimation_error": -0.009870918314751037,
+          "mean_interval_width": 7.018698177097951,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.945990355878742,
+            0.9704890263145473
+          ]
+        },
+        "t_clusters_minus_1": {
+          "coverage": 0.965,
+          "covered_replicates": 965,
+          "mean_estimation_error": -0.009870918314751037,
+          "mean_interval_width": 7.243325482139473,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.9517133776255466,
+            0.9747277369828871
+          ]
+        }
+      },
+      "treated_clusters": 8,
+      "treated_share": 0.2
+    },
+    {
+      "clusters": 40,
+      "control_clusters": 20,
+      "exact_randomization_test": {
+        "assignment_count": 137846528820,
+        "status": "not run because exact enumeration exceeds 10000 assignments",
+        "tested_replicates": 0
+      },
+      "methods": {
+        "normal_1.96": {
+          "coverage": 0.98,
+          "covered_replicates": 980,
+          "mean_estimation_error": 0.061115901633142455,
+          "mean_interval_width": 5.8377793656626835,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.9693099947702822,
+            0.987016317083585
+          ]
+        },
+        "t_clusters_minus_1": {
+          "coverage": 0.983,
+          "covered_replicates": 983,
+          "mean_estimation_error": 0.061115901633142455,
+          "mean_interval_width": 6.0246123955562725,
+          "successful_replicates": 1000,
+          "wilson_95": [
+            0.9729440411597701,
+            0.9893593101431837
+          ]
+        }
+      },
+      "treated_clusters": 20,
+      "treated_share": 0.5
+    }
+  ],
+  "study": "two-way fixed-effects DiD interval coverage with few treated clusters"
+}

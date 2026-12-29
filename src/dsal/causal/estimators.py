@@ -948,6 +948,8 @@ def did(
 
     With `allow_staggered`, units may start treatment at different periods; the estimate is then
     the usual TWFE coefficient, which is biased when effects differ across cohorts or over time.
+    The current interval uses the CR1 standard error with a normal critical value. It can
+    under-cover when few clusters receive treatment; see the few-treated-cluster simulation.
     """
     d = _binary(df, treatment)
     first_diag: dict[str, Any]

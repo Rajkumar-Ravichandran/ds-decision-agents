@@ -462,13 +462,18 @@ def complete_randomization_test(
     alpha: float = 0.05,
     max_assignments: int = 100_000,
     block: str | None = None,
+    estimand: str = "cluster_average",
+    treatment_arm: Any | None = None,
 ) -> dict[str, Any]:
     """Exact Fisher test for complete or blocked two-arm cluster randomization.
 
     Without ``block``, the test enumerates assignments with the observed treated-cluster count.
-    With ``block``, it preserves each block's treated-cluster count and uses a block-size-weighted
-    difference in mean cluster outcomes. The p-value tests the sharp null that treatment has no
-    effect on any cluster. It is not valid for paired or rerandomized assignments.
+    With ``block``, it preserves each block's treated-cluster count. ``cluster_average`` uses a
+    block-size-weighted difference in mean cluster outcomes. ``participant_average`` uses a
+    Horvitz-Thompson statistic with the assignment probability in each block. The p-value tests
+    the sharp null that treatment has no effect on any participant. Set ``treatment_arm`` when
+    labels are not ``control``/``treatment`` or ``0``/``1``. It is not valid for paired or
+    rerandomized assignments.
     """
     if not 0 < alpha < 1:
         raise ValueError("alpha must be between 0 and 1")
@@ -478,6 +483,11 @@ def complete_randomization_test(
         or max_assignments < 1
     ):
         raise ValueError("max_assignments must be a positive integer")
+    if not isinstance(estimand, str) or estimand not in {
+        "cluster_average",
+        "participant_average",
+    }:
+        raise ValueError("estimand must be 'cluster_average' or 'participant_average'")
     columns = (outcome, cluster, treatment) + ((block,) if block is not None else ())
     missing = [name for name in columns if name not in data.columns]
     if missing:
@@ -495,25 +505,47 @@ def complete_randomization_test(
         raise ValueError("each cluster must belong to exactly one block")
     sample[outcome] = numeric
     group_columns = [cluster] + ([block] if block is not None else []) + [treatment]
-    means = sample.groupby(group_columns, sort=False, as_index=False)[outcome].mean()
-    arm_labels = means[treatment].drop_duplicates().tolist()
+    summaries = sample.groupby(group_columns, sort=False, as_index=False).agg(
+        cluster_mean=(outcome, "mean"), cluster_size=(outcome, "size")
+    )
+    arm_labels = summaries[treatment].drop_duplicates().tolist()
     if len(arm_labels) != 2:
         raise ValueError("treatment must contain exactly two arms")
-    observed_control, observed_treatment = arm_labels
-    outcomes = means[outcome].to_numpy(dtype=float)
-    treatment_mask = means[treatment].eq(observed_treatment).to_numpy()
+    if treatment_arm is None:
+        if set(arm_labels) == {"control", "treatment"}:
+            treatment_arm = "treatment"
+        elif set(arm_labels) == {0, 1}:
+            treatment_arm = 1
+        elif estimand == "participant_average":
+            raise ValueError(
+                "set treatment_arm when using participant_average with non-standard arm labels"
+            )
+        else:
+            treatment_arm = arm_labels[1]
+    elif treatment_arm not in arm_labels:
+        raise ValueError("treatment_arm must match one observed treatment value")
+    observed_treatment = treatment_arm
+    observed_control = next(label for label in arm_labels if label != observed_treatment)
+    outcomes = summaries["cluster_mean"].to_numpy(dtype=float)
+    cluster_sizes = summaries["cluster_size"].to_numpy(dtype=float)
+    treatment_mask = summaries[treatment].eq(observed_treatment).to_numpy()
     treated_count = int(treatment_mask.sum())
     cluster_count = len(outcomes)
+    if treated_count == 0 or treated_count == cluster_count:
+        raise ValueError("complete randomization must assign clusters to both arms")
+    assignment_probabilities = np.empty(cluster_count, dtype=float)
     if block is None:
         blocks = [(np.arange(cluster_count), treated_count)]
+        assignment_probabilities.fill(treated_count / cluster_count)
     else:
         blocks = []
-        for value in means[block].drop_duplicates().tolist():
-            indices = np.flatnonzero(means[block].eq(value).to_numpy())
+        for value in summaries[block].drop_duplicates().tolist():
+            indices = np.flatnonzero(summaries[block].eq(value).to_numpy())
             block_treated_count = int(treatment_mask[indices].sum())
             if block_treated_count == 0 or block_treated_count == len(indices):
                 raise ValueError("each block must contain at least one cluster in each arm")
             blocks.append((indices, block_treated_count))
+            assignment_probabilities[indices] = block_treated_count / len(indices)
     assignment_count = math.prod(
         math.comb(len(indices), block_treated_count) for indices, block_treated_count in blocks
     )
@@ -521,15 +553,33 @@ def complete_randomization_test(
         raise ValueError(
             f"exact test needs {assignment_count} assignments, above max_assignments={max_assignments}"
         )
-    observed_diff = sum(
-        float(
-            outcomes[indices][treatment_mask[indices]].mean()
-            - outcomes[indices][~treatment_mask[indices]].mean()
+
+    def statistic(assignment: np.ndarray) -> float:
+        if estimand == "participant_average":
+            treated_total = np.sum(
+                outcomes[assignment]
+                * cluster_sizes[assignment]
+                / assignment_probabilities[assignment]
+            )
+            control_total = np.sum(
+                outcomes[~assignment]
+                * cluster_sizes[~assignment]
+                / (1 - assignment_probabilities[~assignment])
+            )
+            return float((treated_total - control_total) / cluster_sizes.sum())
+        return float(
+            sum(
+                float(
+                    outcomes[indices][assignment[indices]].mean()
+                    - outcomes[indices][~assignment[indices]].mean()
+                )
+                * len(indices)
+                / cluster_count
+                for indices, _ in blocks
+            )
         )
-        * len(indices)
-        / cluster_count
-        for indices, _ in blocks
-    )
+
+    observed_diff = statistic(treatment_mask)
     extreme = 0
     assignment_options = [
         combinations(indices.tolist(), block_treated_count)
@@ -539,15 +589,7 @@ def complete_randomization_test(
         permuted_treatment = np.zeros(cluster_count, dtype=bool)
         for selected in selected_by_block:
             permuted_treatment[list(selected)] = True
-        difference = sum(
-            float(
-                outcomes[indices][permuted_treatment[indices]].mean()
-                - outcomes[indices][~permuted_treatment[indices]].mean()
-            )
-            * len(indices)
-            / cluster_count
-            for indices, _ in blocks
-        )
+        difference = statistic(permuted_treatment)
         if abs(difference) >= abs(observed_diff) - 1e-12:
             extreme += 1
     return {
@@ -557,14 +599,29 @@ def complete_randomization_test(
             if block is None
             else "blocked randomization with fixed treated count per block"
         ),
-        "null_hypothesis": "sharp null: zero treatment effect for every cluster",
+        "null_hypothesis": (
+            "sharp null: zero treatment effect for every participant"
+            if estimand == "participant_average"
+            else "sharp null: zero treatment effect for every cluster"
+        ),
+        "randomization_unit": "cluster",
         "analysis_unit": "cluster",
-        "estimand_statistic": "unweighted difference in mean cluster outcomes",
+        "estimand": estimand,
+        "estimand_statistic": (
+            "Horvitz-Thompson participant-average treatment effect"
+            if estimand == "participant_average"
+            else "unweighted difference in mean cluster outcomes"
+        ),
         "control_arm": observed_control,
         "treatment_arm": observed_treatment,
         "n_clusters": cluster_count,
         "n_treated_clusters": treated_count,
         "n_control_clusters": cluster_count - treated_count,
+        "n_participants": int(cluster_sizes.sum()),
+        "n_treated_participants": int(cluster_sizes[treatment_mask].sum()),
+        "n_control_participants": int(cluster_sizes[~treatment_mask].sum()),
+        "treatment_assignment_probability_min": float(assignment_probabilities.min()),
+        "treatment_assignment_probability_max": float(assignment_probabilities.max()),
         "block_column": block,
         "n_blocks": len(blocks) if block is not None else None,
         "assignments_enumerated": assignment_count,

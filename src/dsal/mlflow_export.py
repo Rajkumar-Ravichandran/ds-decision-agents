@@ -5,12 +5,13 @@ from __future__ import annotations
 import importlib
 import json
 import math
+import os
 import re
 from collections.abc import Mapping, Sequence
 from numbers import Real
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from dsal.paths import RUNS_DIR
 from dsal.run_paths import run_directory, run_file
@@ -73,7 +74,9 @@ def _safe_artifact_value(value: Any, *, parent_key: str = "") -> Any:
         }
     if isinstance(value, list):
         return [_safe_artifact_value(item, parent_key=parent_key) for item in value]
-    if isinstance(value, str) and (len(value) > MAX_MLFLOW_VALUE_LENGTH or _is_sensitive_key(parent_key)):
+    if isinstance(value, str) and (
+        len(value) > MAX_MLFLOW_VALUE_LENGTH or _is_sensitive_key(parent_key)
+    ):
         return "[omitted]"
     return value
 
@@ -177,7 +180,8 @@ def _tracking_uri(uri: str | None, *, allow_remote: bool) -> str:
             "MLflow filesystem tracking stores are disabled by default in MLflow 3. "
             "Use a SQLite URI such as sqlite:////absolute/path/mlflow.db."
         )
-    local = not scheme or scheme == "sqlite"
+    is_sqlite = scheme == "sqlite" or scheme.startswith("sqlite+")
+    local = not scheme or is_sqlite
     if scheme in {"http", "https"}:
         local = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
     if not local and not allow_remote:
@@ -186,6 +190,45 @@ def _tracking_uri(uri: str | None, *, allow_remote: bool) -> str:
         database = Path(uri).expanduser().resolve()
         return f"sqlite:///{database}"
     return uri
+
+
+def _sqlite_database_path(uri: str) -> Path | None:
+    """Return a file-backed SQLite path from an MLflow SQLite URI."""
+    parsed = urlsplit(uri)
+    scheme = parsed.scheme.casefold()
+    if not (scheme == "sqlite" or scheme.startswith("sqlite+")) or parsed.netloc:
+        return None
+    raw_path = unquote(parsed.path)
+    if raw_path.startswith("//"):
+        raw_path = raw_path[1:]
+    elif raw_path.startswith("/"):
+        raw_path = raw_path[1:]
+    if not raw_path or raw_path == ":memory:" or raw_path.startswith("file:"):
+        return None
+    return Path(raw_path).expanduser()
+
+
+def _ensure_private_sqlite_parent(database_path: Path) -> None:
+    """Create missing SQLite directories and database files with owner-only access."""
+    pending: list[Path] = []
+    current = database_path.parent
+    while not current.exists():
+        pending.append(current)
+        if current.parent == current:
+            break
+        current = current.parent
+    for directory in reversed(pending):
+        try:
+            directory.mkdir(mode=0o700)
+        except FileExistsError:
+            if not directory.is_dir():
+                raise
+    try:
+        descriptor = os.open(database_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return
+    else:
+        os.close(descriptor)
 
 
 def _prepare_run(runs_dir: Path, run_name: str) -> dict[str, Any]:
@@ -234,25 +277,38 @@ def log_runs_to_mlflow(
     try:
         mlflow = importlib.import_module("mlflow")
     except ImportError as exc:
-        raise RuntimeError("Install the optional MLflow extra with `uv sync --extra mlflow`.") from exc
+        raise RuntimeError(
+            "Install the optional MLflow extra with `uv sync --extra mlflow`."
+        ) from exc
 
-    mlflow.set_tracking_uri(uri)
-    mlflow.set_experiment(experiment_name.strip())
-    results: list[dict[str, str]] = []
-    for run in prepared:
-        tags = {
-            "dsal.run_name": run["name"],
-            "dsal.agent_type": run["agent_type"],
-        }
-        if run["source_fingerprint"]:
-            tags["dsal.source_fingerprint"] = run["source_fingerprint"]
-        with mlflow.start_run(run_name=run["name"]) as active_run:
-            mlflow.set_tags(tags)
-            if run["parameters"]:
-                mlflow.log_params(run["parameters"])
-            if run["metrics"]:
-                mlflow.log_metrics(run["metrics"])
-            mlflow.log_dict(run["safe_config"], "dsal/config.json")
-            mlflow.log_dict(run["safe_summary"], "dsal/summary.json")
-            results.append({"run_name": run["name"], "mlflow_run_id": active_run.info.run_id})
-    return results
+    database_path = _sqlite_database_path(uri)
+    if database_path is not None:
+        _ensure_private_sqlite_parent(database_path)
+    previous_tracking_uri = mlflow.get_tracking_uri()
+    try:
+        mlflow.set_tracking_uri(uri)
+        experiment = mlflow.get_experiment_by_name(experiment_name.strip())
+        if experiment is None:
+            experiment_id = mlflow.create_experiment(experiment_name.strip())
+        else:
+            experiment_id = experiment.experiment_id
+        results: list[dict[str, str]] = []
+        for run in prepared:
+            tags = {
+                "dsal.run_name": run["name"],
+                "dsal.agent_type": run["agent_type"],
+            }
+            if run["source_fingerprint"]:
+                tags["dsal.source_fingerprint"] = run["source_fingerprint"]
+            with mlflow.start_run(run_name=run["name"], experiment_id=experiment_id) as active_run:
+                mlflow.set_tags(tags)
+                if run["parameters"]:
+                    mlflow.log_params(run["parameters"])
+                if run["metrics"]:
+                    mlflow.log_metrics(run["metrics"])
+                mlflow.log_dict(run["safe_config"], "dsal/config.json")
+                mlflow.log_dict(run["safe_summary"], "dsal/summary.json")
+                results.append({"run_name": run["name"], "mlflow_run_id": active_run.info.run_id})
+        return results
+    finally:
+        mlflow.set_tracking_uri(previous_tracking_uri)

@@ -54,7 +54,9 @@ Install the optional exporter with `uv sync --locked --group dev --extra mlflow`
 values, finite numeric summary metrics, the source fingerprint, and sanitized config and summary
 artifacts. It omits free text from summary artifacts and never logs `events.jsonl` or
 `results.jsonl`. A non-local tracking URI requires `--allow-remote` or `allow_remote=True`, because
-it sends the selected metadata and artifacts to that service.
+it sends the selected metadata and artifacts to that service. On POSIX systems, the exporter creates
+missing local database folders with owner-only access and new database files with owner read/write
+access. It does not change permissions on existing paths.
 
 `decide practice-causal --socratic` asks whether the scenario can identify a causal effect. It gives
 a hint after the first miss, gives another evidence cue after the second miss, then asks one re-check

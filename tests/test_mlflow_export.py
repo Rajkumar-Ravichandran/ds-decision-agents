@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -31,20 +32,35 @@ class FakeMLflow(types.ModuleType):
     def __init__(self) -> None:
         super().__init__("mlflow")
         self.tracking_uri: str | None = None
+        self.tracking_uri_calls: list[str] = []
         self.experiment_name: str | None = None
+        self.experiment_id: str | None = None
         self.run_names: list[str] = []
         self.params: list[dict[str, Any]] = []
         self.metrics: list[dict[str, float]] = []
         self.tags: list[dict[str, str]] = []
         self.artifacts: list[tuple[str, dict[str, Any]]] = []
+        self.fail_log_dict = False
 
     def set_tracking_uri(self, uri: str) -> None:
         self.tracking_uri = uri
+        self.tracking_uri_calls.append(uri)
 
-    def set_experiment(self, name: str) -> None:
+    def get_tracking_uri(self) -> str:
+        return self.tracking_uri or "file:///previous-store"
+
+    def get_experiment_by_name(self, name: str) -> types.SimpleNamespace | None:
+        if name == self.experiment_name:
+            return types.SimpleNamespace(experiment_id=self.experiment_id)
+        return None
+
+    def create_experiment(self, name: str) -> str:
         self.experiment_name = name
+        self.experiment_id = "fake-experiment"
+        return self.experiment_id
 
-    def start_run(self, *, run_name: str) -> FakeRun:
+    def start_run(self, *, run_name: str, experiment_id: str) -> FakeRun:
+        assert experiment_id == self.experiment_id
         return FakeRun(self, run_name)
 
     def log_params(self, params: dict[str, Any]) -> None:
@@ -57,6 +73,8 @@ class FakeMLflow(types.ModuleType):
         self.tags.append(tags)
 
     def log_dict(self, value: dict[str, Any], artifact_file: str) -> None:
+        if self.fail_log_dict:
+            raise RuntimeError("artifact store failed")
         self.artifacts.append((artifact_file, value))
 
 
@@ -94,12 +112,8 @@ def write_run(runs_dir: Path, name: str, *, run_type: str = "abtest") -> Path:
     }
     (run_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
     (run_dir / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
-    (run_dir / "events.jsonl").write_text(
-        '{"private_prompt":"secret-event"}\n', encoding="utf-8"
-    )
-    (run_dir / "results.jsonl").write_text(
-        '{"private_answer":"secret-result"}\n', encoding="utf-8"
-    )
+    (run_dir / "events.jsonl").write_text('{"private_prompt":"secret-event"}\n', encoding="utf-8")
+    (run_dir / "results.jsonl").write_text('{"private_answer":"secret-result"}\n', encoding="utf-8")
     return run_dir
 
 
@@ -114,8 +128,8 @@ def test_local_success_logs_scalar_params_metrics_fingerprint_and_safe_artifacts
     )
 
     assert result == [{"run_name": "local-run", "mlflow_run_id": "mlflow-local-run"}]
-    assert fake.tracking_uri is not None
-    assert not fake.tracking_uri.startswith(("http://", "https://"))
+    assert fake.tracking_uri == "file:///previous-store"
+    assert fake.tracking_uri_calls[0].startswith("sqlite:///")
     assert fake.experiment_name == "ds-decision-agents"
     assert fake.run_names == ["local-run"]
     assert fake.params == [
@@ -190,13 +204,12 @@ def test_allows_remote_uri_only_with_explicit_approval(
     )
 
     assert result
-    assert fake.tracking_uri == "https://mlflow.example"
+    assert fake.tracking_uri == "file:///previous-store"
+    assert fake.tracking_uri_calls[-2] == "https://mlflow.example"
     assert fake.run_names == ["approved-run"]
 
 
-def test_rejects_legacy_file_store_uri(
-    exporter: tuple[Any, FakeMLflow], tmp_path: Path
-) -> None:
+def test_rejects_legacy_file_store_uri(exporter: tuple[Any, FakeMLflow], tmp_path: Path) -> None:
     module, fake = exporter
     write_run(tmp_path, "file-store-run")
 
@@ -218,10 +231,61 @@ def test_plain_local_path_is_converted_to_sqlite_uri(
         ["path-run"], tracking_uri=str(tmp_path / "tracking.db"), runs_dir=tmp_path
     )
 
-    assert fake.tracking_uri == f"sqlite:///{tmp_path.resolve() / 'tracking.db'}"
+    assert fake.tracking_uri == "file:///previous-store"
+    assert fake.tracking_uri_calls[-2] == f"sqlite:///{tmp_path.resolve() / 'tracking.db'}"
 
 
-def test_real_mlflow_uses_sqlite_and_logs_only_sanitized_artifacts(tmp_path: Path) -> None:
+def test_default_sqlite_database_parent_is_created(
+    exporter: tuple[Any, FakeMLflow], tmp_path: Path
+) -> None:
+    module, fake = exporter
+    write_run(tmp_path, "default-path-run")
+    module.DEFAULT_TRACKING_DB = tmp_path / "new" / "nested" / "mlflow.db"
+
+    module.log_runs_to_mlflow(["default-path-run"], runs_dir=tmp_path)
+
+    assert module.DEFAULT_TRACKING_DB.parent.is_dir()
+    assert fake.tracking_uri == "file:///previous-store"
+    assert fake.tracking_uri_calls[-2] == f"sqlite:///{module.DEFAULT_TRACKING_DB}"
+
+
+def test_tracking_uri_is_restored_when_logging_fails(
+    exporter: tuple[Any, FakeMLflow], tmp_path: Path
+) -> None:
+    module, fake = exporter
+    write_run(tmp_path, "failure-run")
+    fake.fail_log_dict = True
+
+    with pytest.raises(RuntimeError, match="artifact store failed"):
+        module.log_runs_to_mlflow(
+            ["failure-run"],
+            tracking_uri="https://mlflow.example",
+            allow_remote=True,
+            runs_dir=tmp_path,
+        )
+
+    assert fake.tracking_uri == "file:///previous-store"
+    assert fake.experiment_name == "ds-decision-agents"
+
+
+def test_driver_qualified_sqlite_uri_is_local_and_creates_parent(
+    exporter: tuple[Any, FakeMLflow], tmp_path: Path
+) -> None:
+    module, fake = exporter
+    write_run(tmp_path, "driver-run")
+    database = tmp_path / "new" / "driver" / "tracking.db"
+    tracking_uri = f"sqlite+pysqlite:////{database.as_posix().lstrip('/')}"
+
+    module.log_runs_to_mlflow(["driver-run"], tracking_uri=tracking_uri, runs_dir=tmp_path)
+
+    assert database.parent.is_dir()
+    assert fake.tracking_uri == "file:///previous-store"
+    assert fake.tracking_uri_calls[-2] == tracking_uri
+
+
+def test_real_mlflow_uses_default_sqlite_and_logs_only_sanitized_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     mlflow = pytest.importorskip("mlflow")
     from mlflow.tracking import MlflowClient
 
@@ -229,31 +293,38 @@ def test_real_mlflow_uses_sqlite_and_logs_only_sanitized_artifacts(tmp_path: Pat
     runs_dir = tmp_path / "runs"
     runs_dir.mkdir()
     write_run(runs_dir, "integration-run")
-    tracking_uri = f"sqlite:///{(tmp_path / 'tracking.db').resolve()}"
+    database = tmp_path / "new" / "nested" / "tracking.db"
+    monkeypatch.setattr(module, "DEFAULT_TRACKING_DB", database)
+    tracking_uri = f"sqlite:///{database.resolve()}"
 
-    result = module.log_runs_to_mlflow(
-        ["integration-run"], tracking_uri=tracking_uri, runs_dir=runs_dir
-    )
+    previous_tracking_uri = mlflow.get_tracking_uri()
+    try:
+        result = module.log_runs_to_mlflow(["integration-run"], runs_dir=runs_dir)
+        assert mlflow.get_tracking_uri() == previous_tracking_uri
 
-    mlflow.set_tracking_uri(tracking_uri)
-    client = MlflowClient()
-    logged = client.get_run(result[0]["mlflow_run_id"])
-    assert logged.data.params["model"] == "local-test-model"
-    assert "api_key" not in logged.data.params
-    assert logged.data.metrics["accuracy"] == 0.875
-    artifact_names = {item.path for item in client.list_artifacts(logged.info.run_id, "dsal")}
-    assert artifact_names == {"dsal/config.json", "dsal/summary.json"}
-    artifact_root = tmp_path / "downloaded"
-    config_path = Path(
-        client.download_artifacts(logged.info.run_id, "dsal/config.json", str(artifact_root))
-    )
-    summary_path = Path(
-        client.download_artifacts(logged.info.run_id, "dsal/summary.json", str(artifact_root))
-    )
-    config = json.loads(config_path.read_text(encoding="utf-8"))
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    assert "api_key" not in config
-    assert "response_text" not in summary
+        client = MlflowClient(tracking_uri=tracking_uri)
+        logged = client.get_run(result[0]["mlflow_run_id"])
+        assert logged.data.params["model"] == "local-test-model"
+        assert "api_key" not in logged.data.params
+        assert logged.data.metrics["accuracy"] == 0.875
+        artifact_names = {item.path for item in client.list_artifacts(logged.info.run_id, "dsal")}
+        assert artifact_names == {"dsal/config.json", "dsal/summary.json"}
+        artifact_root = tmp_path / "downloaded"
+        config_path = Path(
+            client.download_artifacts(logged.info.run_id, "dsal/config.json", str(artifact_root))
+        )
+        summary_path = Path(
+            client.download_artifacts(logged.info.run_id, "dsal/summary.json", str(artifact_root))
+        )
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        assert "api_key" not in config
+        assert "response_text" not in summary
+        if os.name == "posix":
+            assert database.parent.stat().st_mode & 0o777 == 0o700
+            assert database.stat().st_mode & 0o777 == 0o600
+    finally:
+        mlflow.set_tracking_uri(previous_tracking_uri)
 
 
 @pytest.mark.parametrize(

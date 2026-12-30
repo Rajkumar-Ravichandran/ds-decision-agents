@@ -16,6 +16,8 @@ grounding checks that an estimate was copied from the cited estimator call.
 
 Built on the public [ds-agent-core](https://github.com/Rajkumar-Ravichandran/ds-agent-core) package.
 
+See the [project changelog](CHANGELOG.md) for dated implementation updates.
+
 ## Setup
 
 Requires Python 3.13–3.15 and `uv`.

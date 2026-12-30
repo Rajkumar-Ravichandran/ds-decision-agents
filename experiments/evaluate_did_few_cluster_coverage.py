@@ -222,6 +222,10 @@ def _exact_ri_confidence_hull(
     if not np.any(np.all(assignments == observed_treatment, axis=1)):
         raise ValueError("assignments must include the observed treatment allocation")
 
+    # Randomization contrasts are unchanged by a common outcome shift. Remove that
+    # shift before summation so large baselines do not erase small cluster differences.
+    changes = changes - changes[0]
+
     assignment_count = len(assignments)
     required_extreme = math.ceil(alpha * assignment_count)
     assigned_outcomes = assignments @ changes
@@ -254,12 +258,10 @@ def _exact_ri_confidence_hull(
         # |intercept - slope * effect| >= |observed_estimate - effect|.
         quadratic = float(slope * slope - 1)
         linear = float(2 * (observed_estimate - intercept * slope))
-        constant = float(intercept * intercept - observed_estimate * observed_estimate)
-        scale = max(1.0, abs(quadratic), abs(linear), abs(constant))
-        tolerance = 1e-12 * scale
-        if abs(quadratic) <= tolerance:
-            if abs(linear) <= tolerance:
-                if constant >= -tolerance:
+        constant = float((intercept - observed_estimate) * (intercept + observed_estimate))
+        if quadratic == 0.0:
+            if linear == 0.0:
+                if constant >= 0.0:
                     add_interval(-math.inf, math.inf)
                 continue
             root = -constant / linear

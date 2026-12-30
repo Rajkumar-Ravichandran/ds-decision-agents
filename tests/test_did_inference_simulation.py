@@ -100,6 +100,42 @@ def test_exact_randomization_confidence_hull_inverts_the_enumerated_test():
             assert inside_hull == accepted
 
 
+@pytest.mark.parametrize("offset", [1e8, 1e12])
+def test_exact_randomization_confidence_hull_is_invariant_to_common_outcome_offset(offset):
+    changes = np.arange(8, dtype=float)
+    treated = np.array([1, 1, 0, 0, 0, 0, 0, 0])
+    assignments = _fixed_count_assignment_matrix(len(changes), int(treated.sum()))
+
+    centered = _exact_ri_confidence_hull(changes, treated, assignments)
+    shifted = _exact_ri_confidence_hull(changes + offset, treated, assignments)
+
+    assert shifted["lower"] == pytest.approx(centered["lower"], abs=1e-10)
+    assert shifted["upper"] == pytest.approx(centered["upper"], abs=1e-10)
+    assert shifted["accepted_components"] == centered["accepted_components"]
+
+
+def test_exact_randomization_confidence_hull_handles_negative_unit_slope():
+    changes = np.array([1.0, 4.0, 2.0, 8.0, 3.0, 9.0, 7.0, 5.0])
+    treated = np.array([1, 1, 1, 1, 1, 1, 0, 0])
+    assignments = _fixed_count_assignment_matrix(len(changes), int(treated.sum()))
+    result = _exact_ri_confidence_hull(changes, treated, assignments)
+
+    for null_effect in np.linspace(result["lower"] - 1, result["upper"] + 1, 401):
+        adjusted = changes - null_effect * treated
+        observed = adjusted[treated == 1].mean() - adjusted[treated == 0].mean()
+        permuted = (
+            assignments @ adjusted / treated.sum()
+            - (adjusted.sum() - assignments @ adjusted) / (len(changes) - treated.sum())
+        )
+        p_value = (np.abs(permuted) >= abs(observed) - 1e-12 * max(1, abs(observed))).mean()
+        accepted = p_value >= 0.05
+        inside_hull = result["lower"] <= null_effect <= result["upper"]
+        if accepted:
+            assert inside_hull
+        if result["accepted_components"] == 1:
+            assert inside_hull == accepted
+
+
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [

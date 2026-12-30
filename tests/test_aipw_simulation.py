@@ -98,6 +98,8 @@ def test_aipw_summary_handles_zero_successes():
 def test_poor_overlap_case_reports_weight_and_effective_sample_diagnostics():
     result = run(replicates=4, n=1000, seed=17)
     metrics = result["results"]["poor_overlap_correct_nuisance_models"]["cross_fitted_aipw"]
+    heterogeneous_case = "poor_overlap_heterogeneous_effect_correct_nuisance_models"
+    heterogeneous = result["results"][heterogeneous_case]
 
     assert metrics["successful"] == 4
     assert metrics["mean_share_extreme_propensity"] > 0.2
@@ -109,6 +111,18 @@ def test_poor_overlap_case_reports_weight_and_effective_sample_diagnostics():
         "finite-sample overlap stress test"
         in result["protocol"]["cases"]["poor_overlap_correct_nuisance_models"]
     )
+    assert set(heterogeneous) == {"cross_fitted_aipw", "ipw", "regression_adjustment"}
+    assert all(summary["replicates"] == 4 for summary in heterogeneous.values())
+    assert all(summary["successful"] == 4 for summary in heterogeneous.values())
+    heterogeneous_aipw = heterogeneous["cross_fitted_aipw"]
+    assert heterogeneous_aipw["mean_share_extreme_propensity"] > 0.2
+    assert heterogeneous_aipw["mean_share_clipped_propensity"] > 0.05
+    assert heterogeneous_aipw["mean_ess_treated"] < 150
+    assert heterogeneous_aipw["mean_ess_control"] < 150
+    assert all(summary["rmse"] is not None for summary in heterogeneous.values())
+    report = _markdown(result)
+    for estimator in heterogeneous:
+        assert f"| `{heterogeneous_case}` | `{estimator}` |" in report
 
 
 def test_heterogeneous_overlap_case_uses_population_average_effect_truth():

@@ -411,6 +411,22 @@ uv run python experiments/evaluate_did_few_cluster_coverage.py \
   --markdown-out docs/evaluations/few-treated-cluster-did-jackknife-20261230/few-treated-cluster-did-jackknife.md
 ```
 
+The [exact randomization confidence-set follow-up](docs/evaluations/few-treated-cluster-did-randomization-ci-20261230/few-treated-cluster-did-randomization-ci.md)
+inverts the same sharp-null test for every candidate constant effect. At two treated clusters, its
+estimated coverage was 95.4% with 20 total clusters and 94.7% with 40; both Wilson intervals include
+95%. The 40-cluster set had a mean hull width of 12.08, compared with 8.48 for the CR1 normal
+interval. This gives near-nominal design-based coverage at a precision cost in this simulation.
+The result applies only to the fixed-count randomized design and constant-effect sharp null. The
+report gives the exact enumeration count and flags disconnected sets, whose convex hull is
+conservative. Reproduce it with:
+
+```bash
+uv run python experiments/evaluate_did_few_cluster_coverage.py \
+  --replicates 1000 --clusters 20 40 --seed 20261230 \
+  --json-out docs/evaluations/few-treated-cluster-did-randomization-ci-20261230/few-treated-cluster-did-randomization-ci.json \
+  --markdown-out docs/evaluations/few-treated-cluster-did-randomization-ci-20261230/few-treated-cluster-did-randomization-ci.md
+```
+
 ```python
 from dsal.causal.randomization import cluster_randomization_test
 

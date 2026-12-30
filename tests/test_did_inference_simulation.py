@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from experiments.evaluate_did_few_cluster_coverage import _cluster_jackknife_se, run_grid
+from experiments.evaluate_did_few_cluster_coverage import (
+    _cluster_jackknife_se,
+    _exact_ri_confidence_hull,
+    _fixed_count_assignment_matrix,
+    run_grid,
+)
 
 
 def test_few_cluster_did_study_is_deterministic_and_reports_all_intervals():
@@ -20,6 +26,8 @@ def test_few_cluster_did_study_is_deterministic_and_reports_all_intervals():
             "jackknife_t_clusters_minus_1",
         }
         assert scenario["exact_randomization_test"]["tested_replicates"] == 4
+        assert scenario["exact_randomization_ci"]["tested_replicates"] == 4
+        assert 0 <= scenario["exact_randomization_ci"]["coverage"] <= 1
         for result in scenario["methods"].values():
             assert result["successful_replicates"] == 4
             assert 0 <= result["coverage"] <= 1
@@ -64,6 +72,32 @@ def test_delete_one_cluster_jackknife_matches_literal_leave_one_out_calculation(
     )) ** 0.5
 
     assert _cluster_jackknife_se(panel) == pytest.approx(expected)
+
+
+def test_exact_randomization_confidence_hull_inverts_the_enumerated_test():
+    changes = pd.Series([1.0, 4.0, 2.0, 8.0, 3.0, 9.0, 7.0, 5.0]).to_numpy()
+    treated = pd.Series([1, 1, 0, 0, 0, 0, 0, 0]).to_numpy()
+    assignments = _fixed_count_assignment_matrix(len(changes), int(treated.sum()))
+    result = _exact_ri_confidence_hull(changes, treated, assignments)
+
+    estimate = changes[treated == 1].mean() - changes[treated == 0].mean()
+    assert result["lower"] <= estimate <= result["upper"]
+    assert result["assignments_enumerated"] == len(assignments)
+    assert result["accepted_components"] >= 1
+    for null_effect in np.linspace(result["lower"] - 1, result["upper"] + 1, 401):
+        adjusted = changes - null_effect * treated
+        observed = adjusted[treated == 1].mean() - adjusted[treated == 0].mean()
+        permuted = (
+            assignments @ adjusted / treated.sum()
+            - (adjusted.sum() - assignments @ adjusted) / (len(changes) - treated.sum())
+        )
+        p_value = (abs(permuted) >= abs(observed) - 1e-12 * max(1, abs(observed))).mean()
+        accepted = p_value >= 0.05
+        inside_hull = result["lower"] <= null_effect <= result["upper"]
+        if accepted:
+            assert inside_hull
+        if result["accepted_components"] == 1:
+            assert inside_hull == accepted
 
 
 @pytest.mark.parametrize(

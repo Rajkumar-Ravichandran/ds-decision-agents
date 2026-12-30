@@ -396,6 +396,21 @@ observational confounding. It returns a p-value, not a confidence interval. It u
 difference in means when cluster sizes differ. It does not support covariate-constrained
 rerandomization. The function stops if exact enumeration needs more than 250,000 assignments.
 
+The follow-up [delete-one-cluster comparison](docs/evaluations/few-treated-cluster-did-jackknife-20261230/few-treated-cluster-did-jackknife.md)
+adds a jackknife standard error for this balanced two-group design. With two treated clusters,
+coverage rose from 78.5% to 86.5% at 20 clusters and from 72.3% to 81.9% at 40 clusters. The
+jackknife intervals were wider and still undercovered. This is evidence for this simulated design,
+not a general small-sample fix or a production default. The 2026 [cluster-jackknife paper for
+CSDID](https://arxiv.org/abs/2602.12043) studies a different estimator and does not validate this
+TWFE comparison. Reproduce the follow-up with:
+
+```bash
+uv run python experiments/evaluate_did_few_cluster_coverage.py \
+  --replicates 1000 --clusters 20 40 --seed 20261230 \
+  --json-out docs/evaluations/few-treated-cluster-did-jackknife-20261230/few-treated-cluster-did-jackknife.json \
+  --markdown-out docs/evaluations/few-treated-cluster-did-jackknife-20261230/few-treated-cluster-did-jackknife.md
+```
+
 ```python
 from dsal.causal.randomization import cluster_randomization_test
 

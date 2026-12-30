@@ -1,4 +1,4 @@
-"""Compare normal and t(G-1) intervals for two-way fixed-effects DiD."""
+"""Compare few-cluster intervals for two-way fixed-effects DiD."""
 
 from __future__ import annotations
 
@@ -89,6 +89,48 @@ def _collapse_pre_post(panel: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _cluster_jackknife_se(panel: pd.DataFrame) -> float:
+    """Return delete-one-cluster jackknife SE for balanced two-group DiD."""
+    pre_rows = panel.loc[panel["period"] < 2]
+    post_rows = panel.loc[panel["period"] >= 2]
+    pre = pre_rows.groupby("unit", sort=True)["outcome"].mean()
+    post = post_rows.groupby("unit", sort=True)["outcome"].mean()
+    assignment = post_rows.groupby("unit", sort=True)["treatment"].max()
+    if not pre.index.equals(post.index) or not pre.index.equals(assignment.index):
+        raise ValueError("jackknife requires a balanced panel and fixed cluster assignment")
+    pre_counts = pre_rows.groupby("unit", sort=True).size()
+    post_counts = post_rows.groupby("unit", sort=True).size()
+    if not pre_counts.eq(2).all() or not post_counts.eq(2).all():
+        raise ValueError("jackknife requires two pre-treatment and two post-treatment rows per cluster")
+    assignment_min = post_rows.groupby("unit", sort=True)["treatment"].min()
+    if not assignment_min.equals(assignment):
+        raise ValueError("jackknife requires fixed assignment within each cluster")
+    if not assignment.isin([0, 1]).all():
+        raise ValueError("jackknife requires binary cluster assignment")
+    treated = assignment.to_numpy(dtype=bool)
+    changes = (post - pre).to_numpy(dtype=float)
+    if treated.sum() < 2 or (~treated).sum() < 2:
+        raise ValueError("jackknife requires at least two treated and two control clusters")
+
+    treated_sum = float(changes[treated].sum())
+    control_sum = float(changes[~treated].sum())
+    treated_count = int(treated.sum())
+    control_count = int((~treated).sum())
+    leave_one_out = np.empty(len(changes), dtype=float)
+    for index, (change, is_treated) in enumerate(zip(changes, treated, strict=True)):
+        if is_treated:
+            leave_one_out[index] = (
+                (treated_sum - change) / (treated_count - 1) - control_sum / control_count
+            )
+        else:
+            leave_one_out[index] = (
+                treated_sum / treated_count
+                - (control_sum - change) / (control_count - 1)
+            )
+    centered = leave_one_out - leave_one_out.mean()
+    return float(np.sqrt((len(changes) - 1) / len(changes) * np.dot(centered, centered)))
+
+
 def _summarize(
     covered: list[bool], widths: list[float], estimation_errors: list[float]
 ) -> dict[str, Any]:
@@ -175,7 +217,11 @@ def run_grid(
         for treated_clusters in treated_counts:
             if treated_clusters >= clusters - 1:
                 continue
-            covered = {"normal_1.96": [], "t_clusters_minus_1": []}
+            covered = {
+                "normal_1.96": [],
+                "t_clusters_minus_1": [],
+                "jackknife_t_clusters_minus_1": [],
+            }
             widths = {name: [] for name in covered}
             estimation_errors = {name: [] for name in covered}
             randomization_p_values: list[float] = []
@@ -193,6 +239,10 @@ def run_grid(
                 estimate = did(panel, "unit", "period", "treatment", "outcome")
                 normal_width = 2 * float(stats.norm.ppf(0.975)) * estimate.se
                 t_width = 2 * float(stats.t.ppf(0.975, df=clusters - 1)) * estimate.se
+                jackknife_se = _cluster_jackknife_se(panel)
+                jackknife_width = (
+                    2 * float(stats.t.ppf(0.975, df=clusters - 1)) * jackknife_se
+                )
                 covered["normal_1.96"].append(
                     estimate.estimate - normal_width / 2
                     <= effect
@@ -201,8 +251,14 @@ def run_grid(
                 covered["t_clusters_minus_1"].append(
                     estimate.estimate - t_width / 2 <= effect <= estimate.estimate + t_width / 2
                 )
+                covered["jackknife_t_clusters_minus_1"].append(
+                    estimate.estimate - jackknife_width / 2
+                    <= effect
+                    <= estimate.estimate + jackknife_width / 2
+                )
                 widths["normal_1.96"].append(normal_width)
                 widths["t_clusters_minus_1"].append(t_width)
+                widths["jackknife_t_clusters_minus_1"].append(jackknife_width)
                 for method in covered:
                     estimation_errors[method].append(estimate.estimate - effect)
                 if assignment_count <= MAX_RANDOMIZATION_ASSIGNMENTS:
@@ -251,6 +307,7 @@ def run_grid(
             "intervals": [
                 "normal_1.96 uses the current estimator's normal critical value",
                 "t_clusters_minus_1 uses the same CR1 standard error and t(cluster_count - 1)",
+                "jackknife_t_clusters_minus_1 uses the delete-one-cluster jackknife standard error and t(cluster_count - 1)",
             ],
             "exact_randomization_test": (
                 "Applied only when fixed-count enumeration needs at most "
@@ -260,6 +317,7 @@ def run_grid(
             "limits": [
                 "Synthetic balanced panels only; each assignment cluster is one panel unit.",
                 "Treatment effects are constant. Cluster-specific linear trend shocks are independent of randomized assignment.",
+                "The jackknife comparison uses delete-one-cluster estimates of the balanced two-group change-score contrast; it is not a general correction for few treated clusters.",
                 "This does not compare CR2 or wild cluster bootstrap methods.",
                 "The exact randomization test applies only to the simulated fixed-count assignment and sharp constant-effect null.",
                 "Results apply to this data-generating process and do not set a universal cluster threshold.",
@@ -323,8 +381,9 @@ def render_markdown(result: dict[str, Any]) -> str:
         [
             "",
             "The normal interval uses the current CR1 standard error with a 1.96 critical value.",
-            "The t interval uses the same standard error with `t(G − 1)`. Wilson intervals show",
-            "Monte Carlo uncertainty for coverage.",
+            "The CR1 t interval uses the same standard error with `t(G − 1)`. The jackknife interval",
+            "uses a delete-one-cluster standard error with the same t critical value. Wilson intervals",
+            "show Monte Carlo uncertainty for coverage.",
             "",
             "## Limits",
             "",

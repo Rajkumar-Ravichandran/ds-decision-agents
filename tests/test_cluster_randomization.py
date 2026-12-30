@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from dsal.causal.randomization import cluster_randomization_test
+from dsal.causal.randomization import bounded_cluster_ate_interval, cluster_randomization_test
 
 
 def test_exact_two_sided_test_enumerates_all_fixed_count_assignments() -> None:
@@ -127,6 +127,80 @@ def test_blocked_exact_p_values_preserve_all_within_block_allocations() -> None:
 
     for rank, p_value in enumerate(sorted(p_values), start=1):
         assert p_value + 1e-12 >= rank / len(p_values)
+
+
+def test_bounded_cluster_interval_covers_heterogeneous_ate_for_every_assignment() -> None:
+    control = np.array([-0.8, -0.2, 0.1, 0.4, 0.7, 0.9])
+    effects = np.array([0.9, -0.7, 0.6, -0.4, 0.3, -0.8])
+    treated_outcomes = control + effects
+    true_effect = float(effects.mean())
+
+    for treated_ids in combinations(range(len(control)), 3):
+        treatment = np.zeros(len(control), dtype=np.int8)
+        treatment[list(treated_ids)] = 1
+        observed = np.where(treatment == 1, treated_outcomes, control)
+        data = pd.DataFrame(
+            {"site": np.arange(len(control)), "treatment": treatment, "outcome": observed}
+        )
+
+        result = bounded_cluster_ate_interval(
+            data,
+            "treatment",
+            "outcome",
+            "site",
+            outcome_bounds=(-1.0, 1.0),
+        )
+
+        assert result.lower <= true_effect <= result.upper
+        assert result.confidence_level == pytest.approx(0.95)
+        assert result.treated_clusters == result.control_clusters == 3
+        assert "cluster-average" in result.estimand
+
+
+def test_bounded_cluster_interval_uses_equal_cluster_weights() -> None:
+    data = pd.DataFrame(
+        {
+            "site": ["a", "a", "a", "b", "c", "d"],
+            "treatment": [1, 1, 1, 1, 0, 0],
+            "outcome": [0.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+        }
+    )
+
+    result = bounded_cluster_ate_interval(
+        data, "treatment", "outcome", "site", outcome_bounds=(-1.0, 2.0)
+    )
+
+    assert result.estimate == pytest.approx(1.0)
+    assert result.to_dict()["method"].startswith("two-sided Hoeffding")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"outcome_bounds": (1.0, 1.0)}, "less than"),
+        ({"outcome_bounds": (-1.0, 1.0), "confidence_level": 1.0}, "between 0 and 1"),
+    ],
+)
+def test_bounded_cluster_interval_rejects_invalid_configuration(overrides, message) -> None:
+    data = pd.DataFrame(
+        {"site": range(4), "treatment": [1, 1, 0, 0], "outcome": [0.2, 0.3, -0.1, 0.0]}
+    )
+    options = {"outcome_bounds": (-1.0, 1.0)}
+    options.update(overrides)
+
+    with pytest.raises(ValueError, match=message):
+        bounded_cluster_ate_interval(data, "treatment", "outcome", "site", **options)
+
+
+def test_bounded_cluster_interval_rejects_observed_outcome_outside_assumed_bounds() -> None:
+    data = pd.DataFrame(
+        {"site": range(4), "treatment": [1, 1, 0, 0], "outcome": [0.2, 1.1, -0.1, 0.0]}
+    )
+
+    with pytest.raises(ValueError, match="observed cluster means"):
+        bounded_cluster_ate_interval(
+            data, "treatment", "outcome", "site", outcome_bounds=(-1.0, 1.0)
+        )
 
 
 def test_blocked_test_accepts_matched_pairs_and_applies_assignment_limit() -> None:

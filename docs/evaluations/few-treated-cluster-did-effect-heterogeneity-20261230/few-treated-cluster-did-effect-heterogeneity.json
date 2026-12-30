@@ -1,0 +1,342 @@
+{
+  "protocol": {
+    "assignment": "complete randomization with an exact treated-cluster count",
+    "cluster_counts": [
+      20,
+      40
+    ],
+    "cluster_specific_linear_trend_sd": 2.0,
+    "effect_heterogeneity_sd": 5.0,
+    "individual_noise_sd": 1.0,
+    "intervals": [
+      "normal_1.96 uses the current CR1 standard error and a normal critical value",
+      "t_clusters_minus_1 uses the current CR1 standard error and t(cluster_count - 1)",
+      "jackknife_t_clusters_minus_1 uses a delete-one-cluster standard error and t(cluster_count - 1)",
+      "sharp_null_randomization_interval inverts a constant-additive-effect test; its ATE coverage is descriptive only under heterogeneous effects"
+    ],
+    "limits": [
+      "Synthetic balanced panels only; each assignment cluster is one panel unit.",
+      "Treatment effects vary by cluster and are independent of randomized assignment.",
+      "The sharp-null randomization interval does not provide nominal coverage for the finite-population average under heterogeneous effects.",
+      "The jackknife interval is not a general correction for few treated clusters.",
+      "This study does not compare CR2, wild cluster bootstrap, or weak-null randomization methods.",
+      "Results apply only to the specified data-generating process and do not set a universal cluster threshold."
+    ],
+    "max_exact_randomization_assignments": 10000,
+    "mean_effect": 2.0,
+    "nominal_interval_level": 0.95,
+    "periods": 4,
+    "post_periods": 2,
+    "pre_periods": 2,
+    "replicates_per_scenario": 1000,
+    "seed": 20261231,
+    "target_estimand": "finite-population average cluster treatment effect per replicate",
+    "treatment_effect_distribution": "independent Normal(mean_effect, effect_heterogeneity_sd^2) by cluster"
+  },
+  "scenarios": [
+    {
+      "assignment_count": 190,
+      "clusters": 20,
+      "control_clusters": 18,
+      "methods": {
+        "jackknife_t_clusters_minus_1": {
+          "covered": 825,
+          "empirical_coverage": 0.825,
+          "mean_estimation_error": 0.0727057646247948,
+          "mean_interval_width": 21.16977165512987,
+          "replicates": 1000,
+          "wilson_95": [
+            0.800218354614785,
+            0.8472942523696041
+          ]
+        },
+        "normal_1.96": {
+          "covered": 729,
+          "empirical_coverage": 0.729,
+          "mean_estimation_error": 0.0727057646247948,
+          "mean_interval_width": 13.254782292450363,
+          "replicates": 1000,
+          "wilson_95": [
+            0.7006140643511565,
+            0.7556332802624592
+          ]
+        },
+        "t_clusters_minus_1": {
+          "covered": 748,
+          "empirical_coverage": 0.748,
+          "mean_estimation_error": 0.0727057646247948,
+          "mean_interval_width": 14.154376619410163,
+          "replicates": 1000,
+          "wilson_95": [
+            0.720176639029259,
+            0.7739252887619057
+          ]
+        }
+      },
+      "sharp_null_randomization_interval": {
+        "assignment_count": 190,
+        "covered": 843,
+        "empirical_coverage_vs_finite_population_ate": 0.843,
+        "interpretation": "diagnostic only: inversion assumes a constant additive effect and has no nominal coverage guarantee for the finite-population average under heterogeneity",
+        "mean_accepted_components": 1.0,
+        "mean_finite_hull_width": 13.77010070597833,
+        "replicates": 1000,
+        "unbounded_hull_count": 0,
+        "wilson_95": [
+          0.8191441706597944,
+          0.8642306730191147
+        ]
+      },
+      "treated_clusters": 2
+    },
+    {
+      "assignment_count": 4845,
+      "clusters": 20,
+      "control_clusters": 16,
+      "methods": {
+        "jackknife_t_clusters_minus_1": {
+          "covered": 933,
+          "empirical_coverage": 0.933,
+          "mean_estimation_error": -0.07679004941896705,
+          "mean_interval_width": 14.609297327345725,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9157879467581331,
+            0.9468980803933762
+          ]
+        },
+        "normal_1.96": {
+          "covered": 915,
+          "empirical_coverage": 0.915,
+          "mean_estimation_error": -0.07679004941896705,
+          "mean_interval_width": 13.189698754406287,
+          "replicates": 1000,
+          "wilson_95": [
+            0.8960871089966438,
+            0.9307366814603455
+          ]
+        },
+        "t_clusters_minus_1": {
+          "covered": 929,
+          "empirical_coverage": 0.929,
+          "mean_estimation_error": -0.07679004941896705,
+          "mean_interval_width": 14.084875899679423,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9113863365698452,
+            0.9433303046495486
+          ]
+        }
+      },
+      "sharp_null_randomization_interval": {
+        "assignment_count": 4845,
+        "covered": 898,
+        "empirical_coverage_vs_finite_population_ate": 0.898,
+        "interpretation": "diagnostic only: inversion assumes a constant additive effect and has no nominal coverage guarantee for the finite-population average under heterogeneity",
+        "mean_accepted_components": 1.0,
+        "mean_finite_hull_width": 10.617620060014657,
+        "replicates": 1000,
+        "unbounded_hull_count": 0,
+        "wilson_95": [
+          0.8776930354303454,
+          0.9152608648151528
+        ]
+      },
+      "treated_clusters": 4
+    },
+    {
+      "assignment_count": 184756,
+      "clusters": 20,
+      "control_clusters": 10,
+      "methods": {
+        "jackknife_t_clusters_minus_1": {
+          "covered": 971,
+          "empirical_coverage": 0.971,
+          "mean_estimation_error": 0.05509060045191218,
+          "mean_interval_width": 10.239601759467051,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9586616416633058,
+            0.9797335518433012
+          ]
+        },
+        "normal_1.96": {
+          "covered": 977,
+          "empirical_coverage": 0.977,
+          "mean_estimation_error": 0.05509060045191218,
+          "mean_interval_width": 10.78955055794049,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9657235493377733,
+            0.9846257230670071
+          ]
+        },
+        "t_clusters_minus_1": {
+          "covered": 987,
+          "empirical_coverage": 0.987,
+          "mean_estimation_error": 0.05509060045191218,
+          "mean_interval_width": 11.521831047971448,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9778855576244203,
+            0.9923871796106489
+          ]
+        }
+      },
+      "sharp_null_randomization_interval": {
+        "assignment_count": 184756,
+        "replicates": 0,
+        "status": "not run because exact enumeration exceeds 10000 assignments"
+      },
+      "treated_clusters": 10
+    },
+    {
+      "assignment_count": 780,
+      "clusters": 40,
+      "control_clusters": 38,
+      "methods": {
+        "jackknife_t_clusters_minus_1": {
+          "covered": 805,
+          "empirical_coverage": 0.805,
+          "mean_estimation_error": -0.18352062104416447,
+          "mean_interval_width": 20.332702680065523,
+          "replicates": 1000,
+          "wilson_95": [
+            0.77929577121571,
+            0.8283699061081016
+          ]
+        },
+        "normal_1.96": {
+          "covered": 689,
+          "empirical_coverage": 0.689,
+          "mean_estimation_error": -0.18352062104416447,
+          "mean_interval_width": 12.317301685508463,
+          "replicates": 1000,
+          "wilson_95": [
+            0.6596320732865386,
+            0.7169214120059215
+          ]
+        },
+        "t_clusters_minus_1": {
+          "covered": 698,
+          "empirical_coverage": 0.698,
+          "mean_estimation_error": -0.18352062104416447,
+          "mean_interval_width": 12.7112725911385,
+          "replicates": 1000,
+          "wilson_95": [
+            0.6688303415169653,
+            0.7256542621227547
+          ]
+        }
+      },
+      "sharp_null_randomization_interval": {
+        "assignment_count": 780,
+        "covered": 830,
+        "empirical_coverage_vs_finite_population_ate": 0.83,
+        "interpretation": "diagnostic only: inversion assumes a constant additive effect and has no nominal coverage guarantee for the finite-population average under heterogeneity",
+        "mean_accepted_components": 1.0,
+        "mean_finite_hull_width": 12.42893930611796,
+        "replicates": 1000,
+        "unbounded_hull_count": 0,
+        "wilson_95": [
+          0.805465935038086,
+          0.8520084043614475
+        ]
+      },
+      "treated_clusters": 2
+    },
+    {
+      "assignment_count": 76904685,
+      "clusters": 40,
+      "control_clusters": 32,
+      "methods": {
+        "jackknife_t_clusters_minus_1": {
+          "covered": 959,
+          "empirical_coverage": 0.959,
+          "mean_estimation_error": 0.03659969017222518,
+          "mean_interval_width": 9.879894945859022,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9448520067923587,
+            0.9696350289179017
+          ]
+        },
+        "normal_1.96": {
+          "covered": 963,
+          "empirical_coverage": 0.963,
+          "mean_estimation_error": 0.03659969017222518,
+          "mean_interval_width": 10.166563632192927,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9494176025179306,
+            0.9730388191244452
+          ]
+        },
+        "t_clusters_minus_1": {
+          "covered": 968,
+          "empirical_coverage": 0.968,
+          "mean_estimation_error": 0.03659969017222518,
+          "mean_interval_width": 10.491742830006418,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9551752619162314,
+            0.9772428921412891
+          ]
+        }
+      },
+      "sharp_null_randomization_interval": {
+        "assignment_count": 76904685,
+        "replicates": 0,
+        "status": "not run because exact enumeration exceeds 10000 assignments"
+      },
+      "treated_clusters": 8
+    },
+    {
+      "assignment_count": 137846528820,
+      "clusters": 40,
+      "control_clusters": 20,
+      "methods": {
+        "jackknife_t_clusters_minus_1": {
+          "covered": 973,
+          "empirical_coverage": 0.973,
+          "mean_estimation_error": -0.07861094143180256,
+          "mean_interval_width": 6.952707406411099,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9610012692469598,
+            0.9813786172257051
+          ]
+        },
+        "normal_1.96": {
+          "covered": 985,
+          "empirical_coverage": 0.985,
+          "mean_estimation_error": -0.07861094143180256,
+          "mean_interval_width": 7.685445669676541,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9753990230730932,
+            0.9908890211959184
+          ]
+        },
+        "t_clusters_minus_1": {
+          "covered": 988,
+          "empirical_coverage": 0.988,
+          "mean_estimation_error": -0.07861094143180256,
+          "mean_interval_width": 7.93126590433193,
+          "replicates": 1000,
+          "wilson_95": [
+            0.9791427315245017,
+            0.9931223521935965
+          ]
+        }
+      },
+      "sharp_null_randomization_interval": {
+        "assignment_count": 137846528820,
+        "replicates": 0,
+        "status": "not run because exact enumeration exceeds 10000 assignments"
+      },
+      "treated_clusters": 20
+    }
+  ],
+  "study": "few-treated-cluster DiD interval stress test under heterogeneous effects"
+}

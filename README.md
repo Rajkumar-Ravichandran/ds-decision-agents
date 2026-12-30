@@ -429,6 +429,32 @@ uv run python experiments/evaluate_did_few_cluster_coverage.py \
   --markdown-out docs/evaluations/few-treated-cluster-did-randomization-ci-20261230/few-treated-cluster-did-randomization-ci.md
 ```
 
+### Stress-test intervals when cluster effects vary
+
+The [heterogeneity study](docs/evaluations/few-treated-cluster-did-effect-heterogeneity-20261230/few-treated-cluster-did-effect-heterogeneity.md)
+draws a fixed treatment effect for each cluster from `Normal(mean=2, SD=5)`, then randomizes
+exactly 2, 4, or more clusters to treatment. It evaluates interval coverage against each replicate's
+finite-population average cluster effect. With 2 treated clusters, the CR1 normal and t intervals
+covered 72.9% and 74.8% of targets with 20 clusters, and 68.9% and 69.8% with 40 clusters. The
+delete-one-cluster intervals covered 82.5% and 80.5%. The interval from sharp constant-effect
+randomization-test inversion covered the average effect in 84.3% and 83.0% of these runs. These
+rates are below 95%, but the last interval has no nominal coverage guarantee for an average effect
+under heterogeneity. This is a stress test of the specified synthetic design, not a universal
+coverage claim or a new inference method. It follows the distinction between sharp and average
+effect targets in [clustered randomization-inference research](https://journals.sagepub.com/doi/10.1177/09622802251348999);
+it does not reproduce that paper's proposed tests.
+
+Reproduce the 1000-replicate study with:
+
+```bash
+uv run python -m experiments.evaluate_did_effect_heterogeneity \
+  --replicates 1000 --clusters 20 40 --mean-effect 2 \
+  --effect-heterogeneity-sd 5 --cluster-trend-sd 2 \
+  --individual-noise-sd 1 --seed 20261231 \
+  --json-out docs/evaluations/few-treated-cluster-did-effect-heterogeneity-20261230/few-treated-cluster-did-effect-heterogeneity.json \
+  --markdown-out docs/evaluations/few-treated-cluster-did-effect-heterogeneity-20261230/few-treated-cluster-did-effect-heterogeneity.md
+```
+
 ```python
 from dsal.causal.randomization import cluster_randomization_test
 

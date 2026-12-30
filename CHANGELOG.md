@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2026-12-30
 
+- Added a reproducible stress study for few-cluster DiD intervals under heterogeneous effects.
 - Added exact randomization-based difference-in-differences confidence sets and stabilized interval inversion.
 - Added a delete-one-cluster jackknife evaluation for clustered difference-in-differences.
 - Added a simulation report for heterogeneous augmented inverse-probability weighting (AIPW) results.

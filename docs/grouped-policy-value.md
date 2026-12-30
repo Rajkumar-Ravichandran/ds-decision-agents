@@ -12,6 +12,9 @@ you create and freeze a policy. Do not use the evaluation outcomes to train or t
 
 ## Example
 
+Run `python examples/grouped_policy_value_demo.py` to see a complete synthetic example and its
+JSON output. The script uses no private data or external service.
+
 ~~~python
 from dsal.causal.estimators import cross_fitted_policy_value_by_group
 

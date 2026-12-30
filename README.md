@@ -478,6 +478,9 @@ The group intervals are pointwise 95% intervals without a multiple-comparison ad
 describe policy value within each group. They do not establish fairness or prove treatment-effect
 heterogeneity. See the [grouped policy evaluation guide](docs/grouped-policy-value.md).
 
+Run the deterministic synthetic example with `python examples/grouped_policy_value_demo.py`. It
+prints JSON with two regions that have different known treatment effects.
+
 ~~~python
 from dsal.causal.estimators import cross_fitted_policy_value_by_group
 

@@ -1,0 +1,15 @@
+# Changelog
+
+This file records user-visible project changes by date.
+
+## 2026-12-30
+
+- Added exact randomization-based difference-in-differences confidence sets and stabilized interval inversion.
+- Added a delete-one-cluster jackknife evaluation for clustered difference-in-differences.
+- Added a simulation report for heterogeneous augmented inverse-probability weighting (AIPW) results.
+
+## 2026-12-29
+
+- Added grouped policy-value evaluation and a runnable example for policy evaluation by group.
+- Added risk-adjusted causal treatment allocation.
+- Reported usable coverage and failures in clustered AIPW output.

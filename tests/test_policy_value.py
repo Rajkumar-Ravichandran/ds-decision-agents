@@ -1,8 +1,14 @@
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from dsal.causal.estimators import _clustered_policy_folds, cross_fitted_policy_value
+from dsal.causal.estimators import (
+    _clustered_policy_folds,
+    cross_fitted_policy_value,
+    cross_fitted_policy_value_by_group,
+)
 
 
 def make_policy_data(n: int = 8000, seed: int = 41) -> pd.DataFrame:
@@ -101,6 +107,125 @@ def test_policy_value_is_deterministic_for_fixed_seed() -> None:
     second = cross_fitted_policy_value(data, "treatment", "outcome", ["x", "positive"], "policy")
 
     assert first.to_dict() == second.to_dict()
+
+
+def test_grouped_policy_value_recovers_group_specific_policy_lifts() -> None:
+    rng = np.random.default_rng(731)
+    n = 5000
+    group = np.where(np.arange(n) % 2 == 0, "A", "B")
+    x = rng.normal(size=n)
+    propensity = 1 / (1 + np.exp(-(-0.2 + 0.7 * x)))
+    treatment = rng.binomial(1, propensity)
+    policy = (x > 0).astype(int)
+    effect = np.where(group == "A", 2.0, 5.0)
+    outcome = 1.0 + 0.8 * x + treatment * effect + rng.normal(scale=1.0, size=n)
+    data = pd.DataFrame(
+        {
+            "treatment": treatment,
+            "outcome": outcome,
+            "x": x,
+            "policy": policy,
+            "group": group,
+        }
+    )
+
+    result = cross_fitted_policy_value_by_group(
+        data,
+        "treatment",
+        "outcome",
+        ["x"],
+        "policy",
+        "group",
+        folds=5,
+        seed=19,
+    )
+    groups = {item.group_value: item for item in result.groups}
+
+    assert [item.group_value for item in result.groups] == ["A", "B"]
+    assert [item.n for item in result.groups] == [2500, 2500]
+    assert groups["A"].result.improvement_vs_treat_none.estimate == pytest.approx(1.0, abs=0.2)
+    assert groups["B"].result.improvement_vs_treat_none.estimate == pytest.approx(2.5, abs=0.25)
+    assert result.overall.to_dict() == cross_fitted_policy_value(
+        data, "treatment", "outcome", ["x"], "policy", folds=5, seed=19
+    ).to_dict()
+    assert "not adjusted for multiple comparisons" in result.to_dict()["inference_note"]
+    json.dumps(result.to_dict(), allow_nan=False)
+
+
+def test_grouped_policy_value_rejects_groups_that_cannot_support_cross_fitting() -> None:
+    data = make_policy_data(400)
+    data["group"] = np.where(np.arange(len(data)) < 200, "supported", "control-only")
+    data.loc[data["group"] == "control-only", "treatment"] = 0
+
+    with pytest.raises(ValueError, match="Group 'control-only' cannot be evaluated"):
+        cross_fitted_policy_value_by_group(
+            data,
+            "treatment",
+            "outcome",
+            ["x"],
+            "policy",
+            "group",
+            folds=2,
+        )
+
+
+def test_grouped_policy_value_keeps_clusters_inside_each_group() -> None:
+    data = make_policy_data(4000)
+    data["cluster"] = np.repeat(np.arange(200), 20)
+    data["region"] = np.where(data["cluster"] % 2 == 0, "east", "west")
+
+    result = cross_fitted_policy_value_by_group(
+        data,
+        "treatment",
+        "outcome",
+        ["x"],
+        "policy",
+        "region",
+        folds=5,
+        seed=23,
+        cluster="cluster",
+    )
+
+    assert len(result.groups) == 2
+    assert {
+        group.result.policy.diagnostics["n_clusters"] for group in result.groups
+    } == {100}
+    assert {
+        group.result.policy.diagnostics["standard_error_type"] for group in result.groups
+    } == {"cluster-robust CR1"}
+
+
+def test_grouped_policy_value_serializes_datetime_group_values() -> None:
+    data = make_policy_data(1000)
+    data["group"] = pd.to_datetime(
+        np.where(np.arange(len(data)) % 2 == 0, "2026-01-01", "2026-02-01")
+    )
+
+    result = cross_fitted_policy_value_by_group(
+        data, "treatment", "outcome", ["x"], "policy", "group", folds=2
+    )
+
+    assert result.to_dict()["groups"][0]["group_value"] == "2026-01-01T00:00:00"
+    json.dumps(result.to_dict(), allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    ("group_values", "group_column", "covariates", "message"),
+    [
+        ([None, "A"], "group", ["x"], "Group values must not be missing"),
+        (["A", "A"], "group", ["x"], "At least two observed groups are required"),
+        (["A", "B"], "group", ["x", "group"], "group_column must be separate"),
+    ],
+)
+def test_grouped_policy_value_validates_group_definition(
+    group_values: list[str | None], group_column: str, covariates: list[str], message: str
+) -> None:
+    data = make_policy_data(200)
+    data[group_column] = np.resize(np.asarray(group_values, dtype=object), len(data))
+    with pytest.raises(ValueError, match=message):
+        cross_fitted_policy_value_by_group(
+            data, "treatment", "outcome", covariates, "policy", group_column, folds=2
+        )
 
 
 @pytest.mark.parametrize("policy_values", [[0, 1, 2, 0], [0, 1, np.nan, 0]])

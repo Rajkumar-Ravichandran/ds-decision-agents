@@ -124,6 +124,47 @@ class PolicyValueResult:
         }
 
 
+@dataclass
+class GroupPolicyValue:
+    """Policy value estimates for one observed group in a fixed evaluation."""
+
+    group_value: Any
+    n: int
+    result: PolicyValueResult
+
+    def to_dict(self) -> dict[str, Any]:
+        group_value = _py(self.group_value)
+        if isinstance(group_value, pd.Timestamp):
+            group_value = group_value.isoformat()
+        elif not isinstance(group_value, (str, int, float, bool)) and group_value is not None:
+            group_value = str(group_value)
+        return {
+            "group_value": group_value,
+            "n": self.n,
+            **self.result.to_dict(),
+        }
+
+
+@dataclass
+class GroupedPolicyValueResult:
+    """Overall and group-conditional values for one frozen treatment policy."""
+
+    group_column: str
+    overall: PolicyValueResult
+    groups: list[GroupPolicyValue]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "group_column": self.group_column,
+            "overall": self.overall.to_dict(),
+            "groups": [group.to_dict() for group in self.groups],
+            "inference_note": (
+                "Group intervals are pointwise 95% intervals. They are not adjusted for "
+                "multiple comparisons and do not establish fairness or causal identification."
+            ),
+        }
+
+
 def _clustered_policy_folds(
     treatment: np.ndarray, cluster_ids: np.ndarray, n_clusters: int, folds: int, seed: int
 ) -> np.ndarray:
@@ -851,6 +892,82 @@ def cross_fitted_policy_value(
         improvement_vs_treat_all=paired_lift("dr_policy_minus_treat_all", treat_all_scores),
         improvement_vs_treat_none=paired_lift("dr_policy_minus_treat_none", treat_none_scores),
     )
+
+
+def cross_fitted_policy_value_by_group(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    covariates: list[str],
+    policy: str,
+    group_column: str,
+    folds: int = 5,
+    seed: int = 0,
+    clip: float = 0.01,
+    cluster: str | None = None,
+) -> GroupedPolicyValueResult:
+    """Evaluate one frozen binary policy overall and within each observed group.
+
+    The overall result uses the full evaluation sample. Each group result fits its own
+    cross-fitted nuisance models within that group. This estimates group-conditional policy
+    values; it does not estimate treatment-effect heterogeneity or establish fairness. All
+    observed groups must support the requested folds. Group intervals are pointwise and are not
+    adjusted for multiple comparisons.
+    """
+    if not isinstance(group_column, str) or not group_column.strip():
+        raise ValueError("group_column must name a non-empty grouping column")
+    if group_column not in df.columns:
+        raise KeyError(f"Unknown group column: {group_column}")
+    if list(df.columns).count(group_column) != 1:
+        raise ValueError(f"group column {group_column!r} must exist exactly once")
+    if cluster == group_column:
+        raise ValueError(
+            "group_column and cluster must differ; each group needs independent clusters"
+        )
+    if df[group_column].isna().any():
+        raise ValueError("Group values must not be missing")
+    if group_column in {treatment, outcome, policy} or group_column in covariates:
+        raise ValueError(
+            "group_column must be separate from treatment, outcome, policy, cluster, and covariates"
+        )
+    try:
+        group_codes, group_values = pd.factorize(df[group_column], sort=False)
+    except (TypeError, ValueError):
+        raise ValueError("Group values must be scalar and hashable") from None
+    if len(group_values) < 2:
+        raise ValueError("At least two observed groups are required")
+
+    overall = cross_fitted_policy_value(
+        df,
+        treatment,
+        outcome,
+        covariates,
+        policy,
+        folds=folds,
+        seed=seed,
+        clip=clip,
+        cluster=cluster,
+    )
+    groups: list[GroupPolicyValue] = []
+    for code, value in enumerate(group_values):
+        positions = np.flatnonzero(group_codes == code)
+        try:
+            result = cross_fitted_policy_value(
+                df.iloc[positions],
+                treatment,
+                outcome,
+                covariates,
+                policy,
+                folds=folds,
+                seed=seed,
+                clip=clip,
+                cluster=cluster,
+            )
+        except (KeyError, RuntimeError, ValueError) as exc:
+            raise ValueError(f"Group {value!r} cannot be evaluated: {exc}") from exc
+        groups.append(GroupPolicyValue(value, len(positions), result))
+
+    return GroupedPolicyValueResult(group_column, overall, groups)
 
 
 def _panel_design(

@@ -471,6 +471,30 @@ For grouped data, add `cluster="site_id"`. Do not also include the cluster ident
 covariate. Clustered inference requires at least two clusters and can remain unreliable when the
 number of independent clusters is small.
 
+To check the same frozen rule within each observed segment, use
+`cross_fitted_policy_value_by_group`. It reports the overall estimate and separate estimates
+with nuisance models fit within each group. All observed groups must support the requested folds.
+The group intervals are pointwise 95% intervals without a multiple-comparison adjustment. They
+describe policy value within each group. They do not establish fairness or prove treatment-effect
+heterogeneity. See the [grouped policy evaluation guide](docs/grouped-policy-value.md).
+
+~~~python
+from dsal.causal.estimators import cross_fitted_policy_value_by_group
+
+evaluation = cross_fitted_policy_value_by_group(
+    data,
+    treatment="assigned_treatment",
+    outcome="retained_revenue",
+    covariates=["prior_spend", "account_age_days"],
+    policy="treat_if_positive",
+    group_column="region",
+    folds=5,
+    seed=20261221,
+    cluster="site_id",
+)
+print(evaluation.to_dict()["groups"])
+~~~
+
 ### Plan a budget-constrained treatment allocation
 
 `allocate_treatment` uses a mixed-integer optimizer to choose a treatment subset from estimated

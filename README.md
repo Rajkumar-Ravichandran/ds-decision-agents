@@ -444,6 +444,17 @@ coverage claim or a new inference method. It follows the distinction between sha
 effect targets in [clustered randomization-inference research](https://journals.sagepub.com/doi/10.1177/09622802251348999);
 it does not reproduce that paper's proposed tests.
 
+For a finite-sample interval that targets the finite-population average effect across clusters
+and allows heterogeneous effects, use
+[`bounded_cluster_ate_interval`](docs/bounded-cluster-ate-inference.md). It requires complete
+fixed-count random assignment and defensible lower and upper bounds for every cluster's potential
+outcome under both assignments. The bounds must include unobserved potential outcomes. The method
+uses Hoeffding bounds for the treated and control means and a union bound. It can be very wide,
+especially when the outcome range is wide or few clusters are assigned to either arm. It does not
+apply to observational studies, blocked designs, or covariate-constrained assignment. It does not
+make a sharp-null interval valid for a heterogeneous average effect; it gives a separate, explicit
+finite-sample bound.
+
 Reproduce the 1000-replicate study with:
 
 ```bash

@@ -37,6 +37,126 @@ class RandomizationTestResult:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class BoundedClusterATEInterval:
+    """Hoeffding interval for a cluster-average effect under complete randomization."""
+
+    estimate: float
+    lower: float
+    upper: float
+    confidence_level: float
+    outcome_lower: float
+    outcome_upper: float
+    treated_clusters: int
+    control_clusters: int
+    estimand: str
+    assignment_mechanism: str
+    method: str
+
+    def to_dict(self) -> dict[str, str | float | int]:
+        return asdict(self)
+
+
+def bounded_cluster_ate_interval(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    cluster: str,
+    *,
+    outcome_bounds: tuple[float, float],
+    confidence_level: float = 0.95,
+) -> BoundedClusterATEInterval:
+    """Return a finite-sample Hoeffding interval for the cluster-average effect.
+
+    The assignment must be complete randomization of a fixed number of clusters.
+    ``outcome_bounds`` must contain every cluster's potential outcome under both
+    assignments, including outcomes that are not observed. The interval uses a
+    union bound for the treated and control means. It remains valid under
+    heterogeneous effects, but can be wide. It does not apply to observational,
+    blocked, or covariate-constrained assignment.
+    """
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        raise ValueError("df must be a non-empty pandas DataFrame")
+    if not df.columns.is_unique:
+        raise ValueError("df must not contain duplicate column names")
+    names = (treatment, outcome, cluster)
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError("treatment, outcome, and cluster must be non-empty column names")
+    if len(set(names)) != len(names):
+        raise ValueError("treatment, outcome, and cluster must name different columns")
+    missing = [name for name in names if name not in df.columns]
+    if missing:
+        raise KeyError(f"Unknown columns: {missing}")
+    if df[list(names)].isna().any().any():
+        raise ValueError("treatment, outcome, and cluster values must not be missing")
+    if not isinstance(outcome_bounds, (tuple, list)) or len(outcome_bounds) != 2:
+        raise ValueError("outcome_bounds must contain a finite lower and upper bound")
+    try:
+        lower_bound, upper_bound = map(float, outcome_bounds)
+        confidence_level = float(confidence_level)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("bounds and confidence_level must be finite numbers") from exc
+    if not np.isfinite([lower_bound, upper_bound, confidence_level]).all():
+        raise ValueError("bounds and confidence_level must be finite numbers")
+    if lower_bound >= upper_bound:
+        raise ValueError("outcome_bounds lower value must be less than its upper value")
+    if not np.isfinite(upper_bound - lower_bound):
+        raise ValueError("outcome_bounds range must be finite")
+    if not 0 < confidence_level < 1:
+        raise ValueError("confidence_level must be between 0 and 1")
+
+    raw_treatment = df[treatment].to_numpy()
+    if not np.isin(raw_treatment, (0, 1, False, True)).all():
+        raise ValueError("treatment must contain only 0 and 1")
+    values = pd.to_numeric(df[outcome], errors="raise").to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError("outcome must contain only finite numeric values")
+
+    cluster_data = pd.DataFrame(
+        {"treatment": raw_treatment.astype(np.int8), "outcome": values, "cluster": df[cluster]}
+    )
+    grouped = cluster_data.groupby("cluster", sort=False, observed=True)
+    if grouped["treatment"].nunique().gt(1).any():
+        raise ValueError("treatment must be constant within each cluster")
+    cluster_means = grouped["outcome"].mean()
+    cluster_treatment = grouped["treatment"].first()
+    observed = cluster_means.to_numpy(dtype=float)
+    if ((observed < lower_bound) | (observed > upper_bound)).any():
+        raise ValueError("observed cluster means must be within outcome_bounds")
+    treated_means = cluster_means[cluster_treatment == 1]
+    control_means = cluster_means[cluster_treatment == 0]
+    n_treated = len(treated_means)
+    n_control = len(control_means)
+    if n_treated == 0 or n_control == 0:
+        raise ValueError("at least one treated and one control cluster are required")
+
+    estimate = float(treated_means.mean() - control_means.mean())
+    width = upper_bound - lower_bound
+    log_term = math.log(4.0 / (1.0 - confidence_level))
+    radius = (
+        width
+        * math.sqrt(log_term / 2.0)
+        * (1.0 / math.sqrt(n_treated) + 1.0 / math.sqrt(n_control))
+    )
+    if not np.isfinite([estimate, radius]).all():
+        raise ValueError("interval calculation must be finite")
+    effect_lower = lower_bound - upper_bound
+    effect_upper = upper_bound - lower_bound
+    return BoundedClusterATEInterval(
+        estimate=estimate,
+        lower=max(effect_lower, estimate - radius),
+        upper=min(effect_upper, estimate + radius),
+        confidence_level=confidence_level,
+        outcome_lower=lower_bound,
+        outcome_upper=upper_bound,
+        treated_clusters=n_treated,
+        control_clusters=n_control,
+        estimand="finite-population cluster-average treatment effect",
+        assignment_mechanism="complete randomization with a fixed treated-cluster count",
+        method="two-sided Hoeffding bounds for arm means with a union bound",
+    )
+
+
 def cluster_randomization_test(
     df: pd.DataFrame,
     treatment: str,

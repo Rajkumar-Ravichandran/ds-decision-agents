@@ -1,0 +1,52 @@
+{
+  "protocol": {
+    "seed": 20261231,
+    "replicates": 200,
+    "clusters": 40,
+    "assignment": "independent Bernoulli(0.5) at cluster level",
+    "cluster_sizes": "2 or 8, with probability of size 8 increasing with baseline",
+    "baseline_mean": "2 + 2*x + 1.5*x^2 plus shared cluster noise",
+    "treatment_effect": "1 + 0.8*x + 0.2*cluster_size",
+    "working_model": "additive cluster-mean OLS on treatment and baseline; omits nonlinear baseline and treatment interaction",
+    "truth": "finite-population average of the generated cluster effects, equally or size weighted",
+    "limits": [
+      "One synthetic data-generating process; not evidence for all assignment designs.",
+      "The jackknife t interval is an approximation, not an exact finite-sample interval.",
+      "Successful-run coverage is reported with failure counts; failures are not silently dropped."
+    ]
+  },
+  "results": {
+    "cluster_average/unadjusted": {
+      "successful": 200,
+      "failures": 0,
+      "bias": 0.05095673884702276,
+      "rmse": 1.133409457071082,
+      "coverage": 0.97,
+      "mean_interval_width": 4.7900870690143185
+    },
+    "cluster_average/model_robust": {
+      "successful": 200,
+      "failures": 0,
+      "bias": 0.08101642029345918,
+      "rmse": 0.8474019118797458,
+      "coverage": 0.95,
+      "mean_interval_width": 3.569779673417104
+    },
+    "individual_average/unadjusted": {
+      "successful": 200,
+      "failures": 0,
+      "bias": 0.0020097111790964117,
+      "rmse": 1.5173728038469574,
+      "coverage": 0.965,
+      "mean_interval_width": 6.258612091836711
+    },
+    "individual_average/model_robust": {
+      "successful": 200,
+      "failures": 0,
+      "bias": 0.014168210500148149,
+      "rmse": 0.9391050475422859,
+      "coverage": 0.955,
+      "mean_interval_width": 4.054804550575072
+    }
+  }
+}

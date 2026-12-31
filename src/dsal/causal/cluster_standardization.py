@@ -1,0 +1,256 @@
+"""Model-robust standardization for cluster-randomized mean differences."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass
+from typing import Literal
+
+import numpy as np
+import pandas as pd
+from scipy.stats import t as student_t
+
+ClusterEstimand = Literal["cluster_average", "individual_average"]
+
+
+@dataclass(frozen=True)
+class ClusterStandardizationResult:
+    """Marginal mean-difference estimate and delete-one-cluster jackknife interval."""
+
+    estimate: float
+    treated_mean: float
+    control_mean: float
+    standard_error: float
+    confidence_lower: float
+    confidence_upper: float
+    confidence_level: float
+    p_value: float
+    clusters: int
+    treated_clusters: int
+    control_clusters: int
+    observations: int
+    estimand: ClusterEstimand
+    method: str
+
+    def to_dict(self) -> dict[str, str | float | int]:
+        return asdict(self)
+
+
+def cluster_standardized_mean_difference(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    cluster: str,
+    assignment_probability: str,
+    *,
+    covariates: tuple[str, ...] | list[str] = (),
+    estimand: ClusterEstimand = "cluster_average",
+    confidence_level: float = 0.95,
+) -> ClusterStandardizationResult:
+    """Estimate a model-robust marginal mean difference in a cluster-randomized trial.
+
+    The working outcome model is OLS on cluster means, with a treatment indicator
+    and optional numeric baseline covariate means. For each treatment arm, the
+    standardized prediction is corrected by the observed cluster residual divided
+    by that cluster's known assignment probability. This correction makes the
+    point estimator consistent under the stated randomized design even when the
+    working mean model is misspecified.
+
+    ``assignment_probability`` must name a column with the known probability of
+    treatment assignment for each cluster. It is not estimated from outcomes.
+    ``estimand="cluster_average"`` gives each cluster equal weight;
+    ``estimand="individual_average"`` weights each cluster by its observed size.
+    Inference uses a delete-one-cluster jackknife and a t reference distribution
+    with ``clusters - 1`` degrees of freedom.
+
+    The function requires complete numeric outcomes and covariates, treatment
+    assignment that is constant within each cluster, probabilities strictly
+    between zero and one, and a full-rank working design in the full sample and
+    every deletion. It does not fit GLM, GEE, or mixed models. It does not support
+    missing outcomes, time-varying treatment, or model-based assignment
+    probabilities.
+    """
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        raise ValueError("df must be a non-empty pandas DataFrame")
+    if not df.columns.is_unique:
+        raise ValueError("df must not contain duplicate column names")
+    if not isinstance(covariates, (tuple, list)):
+        raise ValueError("covariates must be a tuple or list of numeric column names")
+    names = (treatment, outcome, cluster, assignment_probability, *covariates)
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError("all column names must be non-empty strings")
+    if len(set(names)) != len(names):
+        raise ValueError("treatment, outcome, cluster, probability, and covariates must differ")
+    missing = [name for name in names if name not in df.columns]
+    if missing:
+        raise KeyError(f"Unknown columns: {missing}")
+    if df[list(names)].isna().any().any():
+        raise ValueError("treatment, outcome, cluster, probability, and covariates must not be missing")
+    if estimand not in {"cluster_average", "individual_average"}:
+        raise ValueError("estimand must be 'cluster_average' or 'individual_average'")
+    if isinstance(confidence_level, (bool, np.bool_)):
+        raise ValueError("confidence_level must be finite and between 0 and 1")
+    try:
+        confidence_level = float(confidence_level)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("confidence_level must be finite and between 0 and 1") from exc
+    if not np.isfinite(confidence_level) or not 0 < confidence_level < 1:
+        raise ValueError("confidence_level must be finite and between 0 and 1")
+
+    raw_treatment = df[treatment].to_numpy()
+    if not np.isin(raw_treatment, (0, 1, False, True)).all():
+        raise ValueError("treatment must contain only 0 and 1")
+    try:
+        cluster_codes, cluster_labels = pd.factorize(df[cluster], sort=False)
+    except TypeError as exc:
+        raise ValueError("cluster values must be hashable") from exc
+    n_clusters = len(cluster_labels)
+    if n_clusters < 4:
+        raise ValueError("at least four clusters are required for the jackknife")
+
+    treatment_values = raw_treatment.astype(np.int8)
+    def numeric_column(name: str, label: str) -> np.ndarray:
+        try:
+            values = pd.to_numeric(df[name], errors="raise").to_numpy(dtype=float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} must contain only numeric values") from exc
+        return values
+
+    outcome_values = numeric_column(outcome, "outcome")
+    probability_values = numeric_column(assignment_probability, "assignment probabilities")
+    covariate_values = []
+    for name in covariates:
+        values = numeric_column(name, f"covariate {name!r}")
+        if not np.isfinite(values).all():
+            raise ValueError(f"covariate {name!r} must contain only finite numeric values")
+        covariate_values.append(values)
+    if not np.isfinite(outcome_values).all():
+        raise ValueError("outcome must contain only finite numeric values")
+    if not np.isfinite(probability_values).all() or np.any(
+        (probability_values <= 0) | (probability_values >= 1)
+    ):
+        raise ValueError("assignment probabilities must be finite and strictly between 0 and 1")
+
+    cluster_size = np.bincount(cluster_codes, minlength=n_clusters).astype(float)
+    treatment_sum = np.bincount(
+        cluster_codes, weights=treatment_values, minlength=n_clusters
+    )
+    if np.any((treatment_sum != 0) & (treatment_sum != cluster_size)):
+        raise ValueError("treatment must be constant within each cluster")
+    treatment_by_cluster = (treatment_sum > 0).astype(np.int8)
+
+    probability_min = np.full(n_clusters, np.inf)
+    probability_max = np.full(n_clusters, -np.inf)
+    np.minimum.at(probability_min, cluster_codes, probability_values)
+    np.maximum.at(probability_max, cluster_codes, probability_values)
+    if not np.array_equal(probability_min, probability_max):
+        raise ValueError("assignment probability must be constant within each cluster")
+    probability_by_cluster = probability_min
+
+    outcome_mean = np.bincount(
+        cluster_codes, weights=outcome_values, minlength=n_clusters
+    ) / cluster_size
+    covariate_means = np.column_stack(
+        [
+            np.bincount(cluster_codes, weights=values, minlength=n_clusters) / cluster_size
+            for values in covariate_values
+        ]
+    ) if covariate_values else np.empty((n_clusters, 0), dtype=float)
+    weights = cluster_size if estimand == "individual_average" else np.ones(n_clusters)
+
+    treated_clusters = int(treatment_by_cluster.sum())
+    control_clusters = n_clusters - treated_clusters
+    if treated_clusters < 2 or control_clusters < 2:
+        raise ValueError("at least two treated and two control clusters are required")
+
+    design_columns = 2 + len(covariates)
+    if n_clusters - 1 < design_columns:
+        raise ValueError("each jackknife deletion must retain more clusters than model columns")
+
+    def estimate(mask: np.ndarray, deleted_label: object | None = None) -> tuple[float, float, float]:
+        observed_treatment = treatment_by_cluster[mask]
+        design = np.column_stack(
+            (np.ones(int(mask.sum())), observed_treatment, covariate_means[mask])
+        )
+        if np.linalg.matrix_rank(design) != design_columns:
+            context = "full sample" if deleted_label is None else f"deleting cluster {deleted_label!r}"
+            raise ValueError(f"working outcome model is rank deficient when {context}")
+        try:
+            coefficients, *_ = np.linalg.lstsq(
+                design, outcome_mean[mask], rcond=None
+            )
+        except np.linalg.LinAlgError as exc:
+            context = "full sample" if deleted_label is None else f"deleting cluster {deleted_label!r}"
+            raise ValueError(f"working outcome model failed when {context}") from exc
+        counterfactual_zero = np.column_stack(
+            (np.ones(int(mask.sum())), np.zeros(int(mask.sum())), covariate_means[mask])
+        ) @ coefficients
+        counterfactual_one = np.column_stack(
+            (np.ones(int(mask.sum())), np.ones(int(mask.sum())), covariate_means[mask])
+        ) @ coefficients
+        outcomes = outcome_mean[mask]
+        probabilities = probability_by_cluster[mask]
+        local_weights = weights[mask]
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            mean_zero = np.average(
+                counterfactual_zero
+                + (observed_treatment == 0) * (outcomes - counterfactual_zero) / (1 - probabilities),
+                weights=local_weights,
+            )
+            mean_one = np.average(
+                counterfactual_one
+                + (observed_treatment == 1) * (outcomes - counterfactual_one) / probabilities,
+                weights=local_weights,
+            )
+        estimate_value = float(mean_one - mean_zero)
+        if not np.isfinite([mean_zero, mean_one, estimate_value]).all():
+            raise ValueError("standardized means and effect must be finite")
+        return estimate_value, float(mean_one), float(mean_zero)
+
+    full_mask = np.ones(n_clusters, dtype=bool)
+    point_estimate, treated_mean, control_mean = estimate(full_mask)
+    deletion_estimates = np.empty(n_clusters, dtype=float)
+    for index, label in enumerate(cluster_labels):
+        mask = full_mask.copy()
+        mask[index] = False
+        deletion_estimates[index] = estimate(mask, label)[0]
+
+    jackknife_center = float(deletion_estimates.mean())
+    standard_error = float(
+        math.sqrt(
+            (n_clusters - 1)
+            / n_clusters
+            * np.square(deletion_estimates - jackknife_center).sum()
+        )
+    )
+    degrees_of_freedom = n_clusters - 1
+    critical_value = float(student_t.ppf((1 + confidence_level) / 2, degrees_of_freedom))
+    confidence_lower = point_estimate - critical_value * standard_error
+    confidence_upper = point_estimate + critical_value * standard_error
+    if standard_error == 0:
+        p_value = 1.0 if point_estimate == 0 else 0.0
+    else:
+        p_value = float(
+            2 * student_t.sf(abs(point_estimate / standard_error), degrees_of_freedom)
+        )
+    if not np.isfinite(
+        [standard_error, critical_value, confidence_lower, confidence_upper, p_value]
+    ).all():
+        raise ValueError("jackknife inference must produce finite values")
+
+    return ClusterStandardizationResult(
+        estimate=point_estimate,
+        treated_mean=treated_mean,
+        control_mean=control_mean,
+        standard_error=standard_error,
+        confidence_lower=float(confidence_lower),
+        confidence_upper=float(confidence_upper),
+        confidence_level=confidence_level,
+        p_value=p_value,
+        clusters=n_clusters,
+        treated_clusters=treated_clusters,
+        control_clusters=control_clusters,
+        observations=len(df),
+        estimand=estimand,
+        method="cluster-mean OLS standardization with delete-one-cluster jackknife",
+    )

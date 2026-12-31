@@ -179,6 +179,14 @@ as independent assignment units. The exact p-value still tests the sharp null of
 participant. It does not provide a confidence interval or test only a zero average effect. See the
 [estimand, formula, example, and limits](docs/cluster-randomization-inference.md).
 
+For independent Bernoulli cluster assignment with known probabilities, `cluster_standardized_mean_difference`
+adds model-robust residual correction to an additive cluster-mean OLS model. Select the equal-cluster
+or row-weighted target with `estimand="cluster_average"` or `"individual_average"`. It reports a
+delete-one-cluster jackknife t interval. Use it only when the assignment probabilities are known from
+the design. Its interval is approximate and can be unreliable with few clusters. The implementation
+does not support blocked or fixed-count assignment. See the [formula, example, assumptions, and
+simulation](docs/model-robust-cluster-standardization.md).
+
 When the ICC or cluster size is uncertain, use `decide abtest-cluster-sensitivity` to compare a
 bounded grid of assumptions. It reports required clusters and participants for each scenario. It
 does not select an ICC or account for unequal cluster sizes.

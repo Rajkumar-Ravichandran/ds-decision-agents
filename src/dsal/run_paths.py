@@ -3,10 +3,27 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
 RUN_FILES = ("config.json", "events.jsonl", "results.jsonl", "summary.json")
+_SEED_ERROR = "seeds must be a non-empty iterable of unique non-negative integers"
+
+
+def validate_seeds(seeds: Iterable[int]) -> list[int]:
+    """Require distinct non-negative integer seeds for repeatable model evaluations."""
+    try:
+        values = list(seeds)
+    except TypeError:
+        raise ValueError(_SEED_ERROR) from None
+    if (
+        not values
+        or any(isinstance(seed, bool) or not isinstance(seed, int) or seed < 0 for seed in values)
+        or len(values) != len(set(values))
+    ):
+        raise ValueError(_SEED_ERROR)
+    return values
 
 
 def validate_run_name(name: str) -> str:

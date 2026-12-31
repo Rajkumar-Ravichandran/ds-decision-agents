@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2026-12-31
 
+- Reject empty, negative, non-integer, or duplicate model seeds in all evaluation runners. This prevents duplicate scenario/seed rows from inflating evaluation sample sizes.
 - Centered two-sided exact Bernoulli cluster randomization statistics on the candidate effect.
   This fixes p-values for nonzero sharp-null effects under unequal assignment probabilities.
 - Added model-robust standardization for cluster-average and individual-average effects in cluster-randomized trials, with delete-one-cluster jackknife inference.

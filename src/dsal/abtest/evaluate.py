@@ -33,6 +33,7 @@ from dsal.run_paths import (
     run_file,
     validate_resume_config,
     validate_run_name,
+    validate_seeds,
 )
 from dsal.stats import item_bootstrap, wilson
 from dsal.tracing import EventLog
@@ -90,7 +91,7 @@ def run_abtest_eval(
         raise ValueError("prompt_style must be 'guided' or 'unprescribed'")
     if model == "rules" and prompt_style != "guided":
         raise ValueError("prompt_style comparisons require an LLM model")
-    seeds = list(seeds) if seeds is not None else [0]
+    seeds = validate_seeds(seeds if seeds is not None else (0,))
     is_rules = model == "rules"
     chat: ChatModel | None = None
     if not is_rules:

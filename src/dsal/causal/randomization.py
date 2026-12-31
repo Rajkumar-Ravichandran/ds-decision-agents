@@ -333,6 +333,173 @@ def cluster_randomization_test(
     )
 
 
+def bernoulli_cluster_randomization_test(
+    df: pd.DataFrame,
+    treatment: str,
+    outcome: str,
+    cluster: str,
+    assignment_probability: str,
+    *,
+    null_effect: float = 0.0,
+    alternative: Alternative = "two-sided",
+    max_assignments: int = MAX_EXACT_ASSIGNMENTS,
+) -> RandomizationTestResult:
+    """Test a sharp constant-effect null under independent cluster Bernoulli assignment.
+
+    Each cluster is assigned independently with the known probability in
+    ``assignment_probability``. The test enumerates all ``2 ** clusters``
+    allocations and weights each allocation by its design probability. Its
+    statistic is the cluster-size-weighted Horvitz-Thompson contrast, so it is
+    defined even for allocations with no treated or no control clusters.
+
+    This test is exact for the specified independent assignment design and the
+    sharp null that every cluster has the same additive effect. It does not test
+    a heterogeneous average-effect null. Probabilities must be known design
+    probabilities, not estimates from outcomes. Blocked or dependent assignment
+    designs are not supported. Enumeration stops at ``max_assignments``.
+    """
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        raise ValueError("df must be a non-empty pandas DataFrame")
+    if not df.columns.is_unique:
+        raise ValueError("df must not contain duplicate column names")
+    names = (treatment, outcome, cluster, assignment_probability)
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError(
+            "treatment, outcome, cluster, and probability must be non-empty column names"
+        )
+    if len(set(names)) != len(names):
+        raise ValueError("treatment, outcome, cluster, and probability must name different columns")
+    missing = [name for name in names if name not in df.columns]
+    if missing:
+        raise KeyError(f"Unknown columns: {missing}")
+    if df[list(names)].isna().any().any():
+        raise ValueError("treatment, outcome, cluster, and probability values must not be missing")
+    if isinstance(null_effect, (bool, np.bool_)):
+        raise ValueError("null_effect must be finite")
+    try:
+        null_effect = float(null_effect)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("null_effect must be finite") from exc
+    if not np.isfinite(null_effect):
+        raise ValueError("null_effect must be finite")
+    if not isinstance(alternative, str) or alternative not in {"two-sided", "greater", "less"}:
+        raise ValueError("alternative must be 'two-sided', 'greater', or 'less'")
+    if (
+        isinstance(max_assignments, bool)
+        or not isinstance(max_assignments, int)
+        or max_assignments < 1
+    ):
+        raise ValueError("max_assignments must be a positive integer")
+    if max_assignments > MAX_EXACT_ASSIGNMENTS:
+        raise ValueError(
+            f"max_assignments must not exceed the safety cap of {MAX_EXACT_ASSIGNMENTS}"
+        )
+
+    raw_treatment = df[treatment].to_numpy()
+    if not np.isin(raw_treatment, (0, 1, False, True)).all():
+        raise ValueError("treatment must contain only 0 and 1")
+    try:
+        outcome_values = pd.to_numeric(df[outcome], errors="raise").to_numpy(dtype=float)
+        probability_values = pd.to_numeric(df[assignment_probability], errors="raise").to_numpy(
+            dtype=float
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("outcome and assignment probabilities must be numeric") from exc
+    if not np.isfinite(outcome_values).all():
+        raise ValueError("outcome must contain only finite numeric values")
+    if not np.isfinite(probability_values).all() or np.any(
+        (probability_values <= 0) | (probability_values >= 1)
+    ):
+        raise ValueError("assignment probabilities must be finite and strictly between 0 and 1")
+
+    try:
+        cluster_codes, cluster_labels = pd.factorize(df[cluster], sort=False)
+    except TypeError as exc:
+        raise ValueError("cluster values must be hashable") from exc
+    n_clusters = len(cluster_labels)
+    if n_clusters < 2:
+        raise ValueError("at least two clusters are required")
+    n_assignments = 1 << n_clusters
+    if n_assignments > max_assignments:
+        raise ValueError(
+            f"exact test needs {n_assignments} assignments, above max_assignments="
+            f"{max_assignments}; exact enumeration is not available for this design"
+        )
+
+    treatment_values = raw_treatment.astype(np.int8)
+    cluster_sizes = np.bincount(cluster_codes, minlength=n_clusters).astype(float)
+    treatment_sums = np.bincount(cluster_codes, weights=treatment_values, minlength=n_clusters)
+    if np.any((treatment_sums != 0) & (treatment_sums != cluster_sizes)):
+        raise ValueError("treatment must be constant within each cluster")
+    treatment_by_cluster = (treatment_sums > 0).astype(np.int8)
+
+    probability_min = np.full(n_clusters, np.inf)
+    probability_max = np.full(n_clusters, -np.inf)
+    np.minimum.at(probability_min, cluster_codes, probability_values)
+    np.maximum.at(probability_max, cluster_codes, probability_values)
+    if not np.array_equal(probability_min, probability_max):
+        raise ValueError("assignment probability must be constant within each cluster")
+
+    adjusted_outcome = outcome_values - null_effect * treatment_values
+    if not np.isfinite(adjusted_outcome).all():
+        raise ValueError("outcomes adjusted under the sharp null must be finite")
+    outcome_sums = np.bincount(cluster_codes, weights=adjusted_outcome, minlength=n_clusters)
+    outcome_means_under_null = outcome_sums / cluster_sizes
+
+    codes = np.arange(n_assignments, dtype=np.uint64)
+    bit_positions = np.arange(n_clusters, dtype=np.uint64)
+    assignments = ((codes[:, None] >> bit_positions) & 1).astype(float)
+    probability = probability_min
+    log_assignment_probability = assignments @ np.log(probability) + (1.0 - assignments) @ np.log1p(
+        -probability
+    )
+    max_log_probability = float(log_assignment_probability.max())
+    design_weights = np.exp(log_assignment_probability - max_log_probability)
+    design_weights /= design_weights.sum()
+
+    total_weight = float(cluster_sizes.sum())
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        treated_mean = (
+            (assignments * (outcome_means_under_null + null_effect) / probability)
+            @ cluster_sizes
+            / total_weight
+        )
+        control_mean = (
+            ((1.0 - assignments) * outcome_means_under_null / (1.0 - probability))
+            @ cluster_sizes
+            / total_weight
+        )
+        statistics = treated_mean - control_mean
+    if not np.isfinite(statistics).all():
+        raise ValueError("randomization test statistics must be finite")
+
+    observed_code = sum(int(value) << index for index, value in enumerate(treatment_by_cluster))
+    observed_statistic = float(statistics[observed_code])
+    tolerance = 1e-12 * max(1.0, abs(observed_statistic))
+    if alternative == "two-sided":
+        extreme = np.abs(statistics) >= abs(observed_statistic) - tolerance
+    elif alternative == "greater":
+        extreme = statistics >= observed_statistic - tolerance
+    else:
+        extreme = statistics <= observed_statistic + tolerance
+    p_value = float(np.clip(design_weights[extreme].sum(), 0.0, 1.0))
+
+    treated_clusters = int(treatment_by_cluster.sum())
+    return RandomizationTestResult(
+        statistic=observed_statistic,
+        null_effect=null_effect,
+        p_value=p_value,
+        alternative=alternative,
+        assignments_enumerated=n_assignments,
+        treated_clusters=treated_clusters,
+        control_clusters=n_clusters - treated_clusters,
+        observations=len(df),
+        estimand="individual-average treatment effect",
+        assignment_mechanism="independent cluster Bernoulli assignment with known probabilities",
+        method="exact probability-weighted cluster Horvitz-Thompson test of a sharp additive-effect null",
+    )
+
+
 def did_randomization_test(
     df: pd.DataFrame,
     unit: str,

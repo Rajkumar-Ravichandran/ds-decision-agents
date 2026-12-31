@@ -4,6 +4,8 @@ This file records user-visible project changes by date.
 
 ## 2026-12-31
 
+- Centered two-sided exact Bernoulli cluster randomization statistics on the candidate effect.
+  This fixes p-values for nonzero sharp-null effects under unequal assignment probabilities.
 - Added model-robust standardization for cluster-average and individual-average effects in cluster-randomized trials, with delete-one-cluster jackknife inference.
 - Added input validation, worked documentation, and seeded simulations that compare adjusted and unadjusted estimates under size-related effect heterogeneity and baseline-linked assignment probabilities.
 - Added exact probability-weighted randomization inference for independent cluster Bernoulli assignment with known, unequal probabilities.

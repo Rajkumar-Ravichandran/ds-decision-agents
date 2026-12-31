@@ -26,18 +26,19 @@ T(z) = sum_j n_j * [z_j * (Ybar_j(0) + tau) / p_j
                     - (1 - z_j) * Ybar_j(0) / (1 - p_j)] / sum_j n_j
 ```
 
-This is a size-weighted Horvitz-Thompson contrast. It is defined for allocations with no treated
-clusters or no control clusters. Under independent Bernoulli assignment, the allocation probability
-is
+This is a size-weighted Horvitz-Thompson estimate, denoted `T_tau(z)`. It is defined for allocations
+with no treated clusters or no control clusters. The test statistic is `T_tau(z) - tau`, because the
+null says that the effect equals `tau`. The reported `statistic` is the observed null-centered value.
+Under independent Bernoulli assignment, the allocation probability is
 
 ```text
 Pr(Z = z) = product_j p_j ** z_j * (1 - p_j) ** (1 - z_j)
 ```
 
-The reported p-value is the sum of these probabilities over allocations with a statistic at least
-as extreme as the observed statistic. The two-sided option uses absolute values. The one-sided
-options compare statistics in the requested direction. Ties are included. Computation uses
-log-probabilities before normalization to reduce underflow.
+The reported p-value is the sum of these probabilities over allocations with a null-centered
+statistic at least as extreme as the observed null-centered statistic. The two-sided option compares
+absolute values. The one-sided options compare in the requested direction. Ties are included.
+Computation uses log-probabilities before normalization to reduce underflow.
 
 ## Example
 
@@ -63,8 +64,9 @@ used. The result does not include a confidence interval.
 
 ## Verification
 
-Tests compare the result with an independently enumerated unequal-probability example and check
-super-uniform p-values over every assignment in a small design under a true sharp null. Tests also
+Tests compare the result with an independently enumerated unequal-probability example, verify
+two-sided null centering where it changes the p-value, and check super-uniform p-values over every
+assignment in a small design under a true sharp null. Tests also
 cover all-treated and all-control observed assignments, invalid cluster-level inputs, and the
 enumeration limit. These checks verify the implementation for the tested cases. They do not replace
 validation for a study's actual assignment mechanism or establish power under all outcome models.

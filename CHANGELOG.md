@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2026-12-31
 
+- Count leave-one-cluster-out estimates of exactly zero as loss of effect direction when the full-sample estimate is nonzero; add positive, negative, and zero-effect regression cases.
 - Report cluster-size imbalance and leave-one-cluster-out effect sensitivity from the cluster standardization jackknife fits, following recent CARE diagnostic guidance.
 - Added explicit fixed cluster-population weights for individual-average cluster-trial estimates. Results report the weight source, and the docs state when observed row counts can define the target.
 - Reject empty, negative, non-integer, or duplicate model seeds in all evaluation runners. This prevents duplicate scenario/seed rows from inflating evaluation sample sizes.

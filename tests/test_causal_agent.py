@@ -383,6 +383,23 @@ def test_run_causal_eval_rejects_changed_temperature_on_resume(tmp_path):
     assert (run_dir / "results.jsonl").read_text() == results_before
 
 
+def test_run_causal_eval_resume_recovers_torn_final_result_row(tmp_path):
+    run_dir = run_causal_eval(
+        "torn-result-resume", "baseline:design_rules", [0], 1, 2, runs_dir=tmp_path
+    )
+    results_path = run_dir / "results.jsonl"
+    first_complete_row = results_path.read_bytes().splitlines(keepends=True)[0]
+    results_path.write_bytes(first_complete_row + b'{"item_id":"interrupted"')
+
+    resumed_dir = run_causal_eval(
+        "torn-result-resume", "baseline:design_rules", [0], 1, 2, runs_dir=tmp_path
+    )
+
+    assert resumed_dir == run_dir
+    assert len(read_results(run_dir)) == 2
+    assert results_path.read_bytes().endswith(b"\n")
+
+
 def test_run_causal_eval_rejects_source_changes_on_resume(tmp_path, monkeypatch):
     import dsal.causal.evaluate as causal_evaluate
 

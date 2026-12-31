@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import platform
-import tempfile
 import threading
 import time
 from collections import Counter, defaultdict
@@ -24,6 +23,7 @@ import numpy as np
 
 from dsal.abtest.agent import AgentRun, rules_policy, run_agent, score_decision
 from dsal.abtest.simulator import ScenarioSpec, build_scenario, make_specs
+from dsal.artifacts import append_jsonl_result, atomic_write_text, read_jsonl_results
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
 from dsal.provenance import source_fingerprint
@@ -42,10 +42,7 @@ RUNS_DIR = DATA_HOME / "runs"
 
 
 def read_results(run_dir: Path) -> list[dict[str, Any]]:
-    path = run_file(run_dir, "results.jsonl")
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return read_jsonl_results(run_file(run_dir, "results.jsonl"))
 
 
 def _remove_crashed_results_for_resume(run_dir: Path) -> list[dict[str, Any]]:
@@ -56,20 +53,7 @@ def _remove_crashed_results_for_resume(run_dir: Path) -> list[dict[str, Any]]:
         return rows
 
     path = run_file(run_dir, "results.jsonl")
-    fd, temporary_name = tempfile.mkstemp(prefix=".results-", suffix=".jsonl", dir=run_dir)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            for row in completed:
-                handle.write(json.dumps(row, default=str) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_name, path)
-    except BaseException:
-        try:
-            os.unlink(temporary_name)
-        except FileNotFoundError:
-            pass
-        raise
+    atomic_write_text(path, "".join(json.dumps(row, default=str) + "\n" for row in completed))
     return completed
 
 
@@ -122,7 +106,7 @@ def run_abtest_eval(
         artifact_paths["results.jsonl"],
         config,
     )
-    artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
+    atomic_write_text(artifact_paths["config.json"], json.dumps(config, indent=2) + "\n")
     log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["scenario_id"], r["seed"]) for r in _remove_crashed_results_for_resume(run_dir)}
     write_lock = threading.Lock()
@@ -183,8 +167,8 @@ def run_abtest_eval(
                 "rules_decision": rules_score["decision"],
                 "rules_correct": rules_score["correct"],
             }
-            with write_lock, artifact_paths["results.jsonl"].open("a") as f:
-                f.write(json.dumps(row, default=str) + "\n")
+            with write_lock:
+                append_jsonl_result(artifact_paths["results.jsonl"], row)
             rows.append(row)
         return rows
 
@@ -201,7 +185,7 @@ def run_abtest_eval(
                     on_result(row)
 
     summary = summarize(read_results(run_dir))
-    artifact_paths["summary.json"].write_text(json.dumps(summary, indent=2))
+    atomic_write_text(artifact_paths["summary.json"], json.dumps(summary, indent=2) + "\n")
     return run_dir
 
 

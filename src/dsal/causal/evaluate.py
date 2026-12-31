@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from dsal.artifacts import append_jsonl_result, atomic_write_text, read_jsonl_results
 from dsal.calibration import binary_brier_loss, binary_log_loss, equal_width_ece
 from dsal.causal.agent import BASELINES, CausalResult, Conclusion, run_baseline, run_causal_agent
 from dsal.causal.simulator import (
@@ -212,10 +213,7 @@ def make_runner(model: ChatModel | str, max_steps: int = 12, temperature: float 
 
 
 def read_results(run_dir: Path) -> list[dict[str, Any]]:
-    path = run_file(run_dir, "results.jsonl")
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return read_jsonl_results(run_file(run_dir, "results.jsonl"))
 
 
 def result_row(sc: Scenario, seed: int, res: CausalResult) -> dict[str, Any]:
@@ -289,7 +287,7 @@ def run_causal_eval(
         artifact_paths["results.jsonl"],
         config,
     )
-    artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
+    atomic_write_text(artifact_paths["config.json"], json.dumps(config, indent=2) + "\n")
     log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["item_id"], r["seed"]) for r in read_results(run_dir)}
     write_lock = threading.Lock()
@@ -303,8 +301,8 @@ def run_causal_eval(
         except Exception as e:
             res = CausalResult(sc.id, None, stopped_reason=f"crash: {e}"[:300])
         row = result_row(sc, seed, res)
-        with write_lock, artifact_paths["results.jsonl"].open("a") as f:
-            f.write(json.dumps(row, default=str) + "\n")
+        with write_lock:
+            append_jsonl_result(artifact_paths["results.jsonl"], row)
         return row
 
     todo = [(sc, s) for sc in scenarios for s in cfg.seeds if (sc.id, s) not in done]
@@ -316,7 +314,7 @@ def run_causal_eval(
                 on_result(row)
 
     summary = summarize(read_results(run_dir))
-    artifact_paths["summary.json"].write_text(json.dumps(summary, indent=2))
+    atomic_write_text(artifact_paths["summary.json"], json.dumps(summary, indent=2) + "\n")
     return run_dir
 
 

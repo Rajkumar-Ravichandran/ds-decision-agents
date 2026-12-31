@@ -350,7 +350,9 @@ def bernoulli_cluster_randomization_test(
     ``assignment_probability``. The test enumerates all ``2 ** clusters``
     allocations and weights each allocation by its design probability. Its
     statistic is the cluster-size-weighted Horvitz-Thompson contrast, so it is
-    defined even for allocations with no treated or no control clusters.
+    defined even for allocations with no treated or no control clusters. The
+    p-value compares ``statistic - null_effect`` across assignments; the returned
+    ``statistic`` is the observed estimate minus the candidate effect.
 
     This test is exact for the specified independent assignment design and the
     sharp null that every cluster has the same additive effect. It does not test
@@ -473,15 +475,20 @@ def bernoulli_cluster_randomization_test(
     if not np.isfinite(statistics).all():
         raise ValueError("randomization test statistics must be finite")
 
+    with np.errstate(over="ignore", invalid="ignore"):
+        centered_statistics = statistics - null_effect
+    if not np.isfinite(centered_statistics).all():
+        raise ValueError("null-centered randomization statistics must be finite")
+
     observed_code = sum(int(value) << index for index, value in enumerate(treatment_by_cluster))
-    observed_statistic = float(statistics[observed_code])
+    observed_statistic = float(centered_statistics[observed_code])
     tolerance = 1e-12 * max(1.0, abs(observed_statistic))
     if alternative == "two-sided":
-        extreme = np.abs(statistics) >= abs(observed_statistic) - tolerance
+        extreme = np.abs(centered_statistics) >= abs(observed_statistic) - tolerance
     elif alternative == "greater":
-        extreme = statistics >= observed_statistic - tolerance
+        extreme = centered_statistics >= observed_statistic - tolerance
     else:
-        extreme = statistics <= observed_statistic + tolerance
+        extreme = centered_statistics <= observed_statistic + tolerance
     p_value = float(np.clip(design_weights[extreme].sum(), 0.0, 1.0))
 
     treated_clusters = int(treatment_by_cluster.sum())

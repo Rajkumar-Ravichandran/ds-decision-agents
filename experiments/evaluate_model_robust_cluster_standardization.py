@@ -14,6 +14,19 @@ from scipy.stats import t as student_t
 from dsal.causal.cluster_standardization import cluster_standardized_mean_difference
 
 
+def _wilson_interval(successes: int, total: int) -> tuple[float, float] | None:
+    if total == 0:
+        return None
+    z = 1.959963984540054
+    proportion = successes / total
+    denominator = 1 + z * z / total
+    center = (proportion + z * z / (2 * total)) / denominator
+    half_width = z * np.sqrt(
+        proportion * (1 - proportion) / total + z * z / (4 * total * total)
+    ) / denominator
+    return float(center - half_width), float(center + half_width)
+
+
 def _raw_contrast(
     treatment: np.ndarray, outcome: np.ndarray, weights: np.ndarray
 ) -> float:
@@ -55,8 +68,10 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("seed must be a non-negative integer")
 
+    profiles = ("balanced", "baseline_linked")
     records: dict[str, list[dict[str, float | bool]]] = {
-        f"{estimand}/{method}": []
+        f"{profile}/{estimand}/{method}": []
+        for profile in profiles
         for estimand in ("cluster_average", "individual_average")
         for method in ("unadjusted", "model_robust")
     }
@@ -71,59 +86,65 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
         cluster_noise = rng.normal(0, 1.5, size=clusters)
         y0 = baseline_mean + cluster_noise
         y1 = y0 + effect
-        treatment = rng.binomial(1, 0.5, size=clusters)
-        observed_cluster_mean = np.where(treatment == 1, y1, y0)
-        row_parts = []
-        for index in range(clusters):
-            row_parts.append(
-                pd.DataFrame(
-                    {
-                        "cluster": index,
-                        "treatment": treatment[index],
-                        "outcome": observed_cluster_mean[index]
-                        + rng.normal(0, 0.3, size=int(sizes[index])),
-                        "baseline": baseline[index],
-                        "probability": 0.5,
-                    }
+        assignment_probabilities = {
+            "balanced": np.full(clusters, 0.5),
+            "baseline_linked": np.where(baseline >= 0, 0.75, 0.25),
+        }
+        individual_noise = [rng.normal(0, 0.3, size=int(size)) for size in sizes]
+        for profile_index, (profile, probabilities) in enumerate(assignment_probabilities.items()):
+            assignment_rng = np.random.default_rng([seed, replicate, 100 + profile_index])
+            treatment = assignment_rng.binomial(1, probabilities)
+            observed_cluster_mean = np.where(treatment == 1, y1, y0)
+            row_parts = []
+            for index in range(clusters):
+                row_parts.append(
+                    pd.DataFrame(
+                        {
+                            "cluster": index,
+                            "treatment": treatment[index],
+                            "outcome": observed_cluster_mean[index] + individual_noise[index],
+                            "baseline": baseline[index],
+                            "probability": probabilities[index],
+                        }
+                    )
                 )
-            )
-        data = pd.concat(row_parts, ignore_index=True)
+            data = pd.concat(row_parts, ignore_index=True)
 
-        for estimand, weights in (
-            ("cluster_average", np.ones(clusters)),
-            ("individual_average", sizes.astype(float)),
-        ):
-            truth = float(np.average(effect, weights=weights))
-            key = f"{estimand}/unadjusted"
-            try:
-                estimate, lower, upper = _jackknife_interval(treatment, observed_cluster_mean, weights)
-                records[key].append(
-                    {"estimate": estimate, "truth": truth, "covered": lower <= truth <= upper, "width": upper - lower}
-                )
-            except (ValueError, ZeroDivisionError):
-                failures[key] += 1
+            for estimand, weights in (
+                ("cluster_average", np.ones(clusters)),
+                ("individual_average", sizes.astype(float)),
+            ):
+                truth = float(np.average(effect, weights=weights))
+                key = f"{profile}/{estimand}/unadjusted"
+                try:
+                    estimate, lower, upper = _jackknife_interval(treatment, observed_cluster_mean, weights)
+                    records[key].append(
+                        {"estimate": estimate, "truth": truth, "covered": lower <= truth <= upper, "width": upper - lower}
+                    )
+                except (ValueError, ZeroDivisionError):
+                    failures[key] += 1
 
-            key = f"{estimand}/model_robust"
-            try:
-                result = cluster_standardized_mean_difference(
-                    data,
-                    "treatment",
-                    "outcome",
-                    "cluster",
-                    "probability",
-                    covariates=("baseline",),
-                    estimand=estimand,
-                )
-                records[key].append(
-                    {
-                        "estimate": result.estimate,
-                        "truth": truth,
-                        "covered": result.confidence_lower <= truth <= result.confidence_upper,
-                        "width": result.confidence_upper - result.confidence_lower,
-                    }
-                )
-            except (ValueError, ZeroDivisionError, np.linalg.LinAlgError):
-                failures[key] += 1
+                key = f"{profile}/{estimand}/model_robust"
+                try:
+                    result = cluster_standardized_mean_difference(
+                        data,
+                        "treatment",
+                        "outcome",
+                        "cluster",
+                        "probability",
+                        covariates=("baseline",),
+                        estimand=estimand,
+                    )
+                    records[key].append(
+                        {
+                            "estimate": result.estimate,
+                            "truth": truth,
+                            "covered": result.confidence_lower <= truth <= result.confidence_upper,
+                            "width": result.confidence_upper - result.confidence_lower,
+                        }
+                    )
+                except (ValueError, ZeroDivisionError, np.linalg.LinAlgError):
+                    failures[key] += 1
 
     summary = {}
     for name, rows in records.items():
@@ -136,6 +157,7 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
             "bias": float(errors.mean()) if total else None,
             "rmse": float(np.sqrt(np.mean(np.square(errors)))) if total else None,
             "coverage": covered / total if total else None,
+            "coverage_wilson_95": _wilson_interval(covered, total),
             "mean_interval_width": float(np.mean([row["width"] for row in rows])) if total else None,
         }
     return {
@@ -143,14 +165,17 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
             "seed": seed,
             "replicates": replicates,
             "clusters": clusters,
-            "assignment": "independent Bernoulli(0.5) at cluster level",
+            "assignment_profiles": {
+                "balanced": "independent Bernoulli(0.5) at cluster level",
+                "baseline_linked": "independent Bernoulli with known probability 0.75 when baseline >= 0 and 0.25 otherwise",
+            },
             "cluster_sizes": "2 or 8, with probability of size 8 increasing with baseline",
             "baseline_mean": "2 + 2*x + 1.5*x^2 plus shared cluster noise",
             "treatment_effect": "1 + 0.8*x + 0.2*cluster_size",
             "working_model": "additive cluster-mean OLS on treatment and baseline; omits nonlinear baseline and treatment interaction",
             "truth": "finite-population average of the generated cluster effects, equally or size weighted",
             "limits": [
-                "One synthetic data-generating process; not evidence for all assignment designs.",
+                "One synthetic data-generating process and two assignment profiles; not evidence for all assignment designs.",
                 "The jackknife t interval is an approximation, not an exact finite-sample interval.",
                 "Successful-run coverage is reported with failure counts; failures are not silently dropped.",
             ],
@@ -166,22 +191,31 @@ def markdown(result: dict[str, Any]) -> str:
         "",
         f"{protocol['replicates']} replicates; {protocol['clusters']} clusters per replicate; seed `{protocol['seed']}`.",
         "",
-        "The simulation links cluster size to a baseline variable and makes treatment effects vary with both baseline and size. The working outcome model is additive and omits these nonlinear and interaction terms. Both methods use delete-one-cluster jackknife t intervals. This is one controlled simulation, not broad validation.",
+        "The simulation links cluster size to a baseline variable and makes treatment effects vary with both baseline and size. It tests balanced assignment and a known probability that is higher for clusters with positive baseline. The working outcome model is additive and omits nonlinear and interaction terms. Both methods use delete-one-cluster jackknife t intervals. This is one controlled simulation, not broad validation.",
         "",
-        "| Estimand | Method | Successful | Failures | Bias | RMSE | Coverage | Mean interval width |",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
+        "| Assignment | Estimand | Method | Successful | Failures | Bias | RMSE | Coverage | Wilson 95% interval | Mean interval width |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name, values in result["results"].items():
-        estimand, method = name.split("/")
+        profile, estimand, method = name.split("/")
 
         def fmt(value: float | None) -> str:
             return "n/a" if value is None else f"{value:.3f}"
 
+        interval = values["coverage_wilson_95"]
+        interval_text = "n/a" if interval is None else f"{interval[0]:.3f}–{interval[1]:.3f}"
         lines.append(
-            f"| {estimand} | {method} | {values['successful']} | {values['failures']} | {fmt(values['bias'])} | {fmt(values['rmse'])} | {fmt(values['coverage'])} | {fmt(values['mean_interval_width'])} |"
+            f"| {profile} | {estimand} | {method} | {values['successful']} | {values['failures']} | {fmt(values['bias'])} | {fmt(values['rmse'])} | {fmt(values['coverage'])} | {interval_text} | {fmt(values['mean_interval_width'])} |"
         )
     lines.extend(["", "## Protocol", ""])
-    lines.extend(f"- {key.replace('_', ' ').capitalize()}: {value}." for key, value in protocol.items() if key != "limits")
+    for key, value in protocol.items():
+        if key == "limits":
+            continue
+        if key == "assignment_profiles":
+            lines.append("- Assignment profiles:")
+            lines.extend(f"  - {name}: {description}." for name, description in value.items())
+            continue
+        lines.append(f"- {key.replace('_', ' ').capitalize()}: {value}.")
     lines.extend(["", "## Limits", ""])
     lines.extend(f"- {limit}" for limit in protocol["limits"])
     lines.append("")

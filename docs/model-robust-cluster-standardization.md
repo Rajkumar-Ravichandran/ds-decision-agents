@@ -52,7 +52,7 @@ uv run python experiments/evaluate_model_robust_cluster_standardization.py \
   --markdown-out docs/evaluations/model-robust-cluster-standardization-20261231/results.md
 ```
 
-The seeded study compares the adjusted estimate with an unadjusted arm contrast. Cluster size depends on baseline, and the treatment effect depends on baseline and size. The fitted additive model omits both nonlinearity and treatment-effect interaction. It reports bias, RMSE, interval coverage, mean interval width, and failures for cluster-average and individual-average targets. The report evaluates one synthetic design only. It does not establish general superiority or validate all assignment mechanisms.
+The seeded study compares the adjusted estimate with an unadjusted arm contrast. Cluster size depends on baseline, and the treatment effect depends on baseline and size. The fitted additive model omits both nonlinearity and treatment-effect interaction. It compares balanced Bernoulli assignment with a design that assigns known probabilities of 0.75 or 0.25 according to baseline sign. It reports bias, RMSE, interval coverage with Wilson intervals, mean interval width, and failures for cluster-average and individual-average targets. These are two profiles of one synthetic data-generating process. The results do not establish general superiority or validate all assignment mechanisms. The checked-in report is [results.md](evaluations/model-robust-cluster-standardization-20261231/results.md).
 
 ## References
 

@@ -2,6 +2,11 @@
 
 This file records user-visible project changes by date.
 
+## 2026-12-31
+
+- Added model-robust standardization for cluster-average and individual-average effects in cluster-randomized trials, with delete-one-cluster jackknife inference.
+- Added input validation, worked documentation, and a seeded simulation that compares adjusted and unadjusted estimates under size-related effect heterogeneity.
+
 ## 2026-12-30
 
 - Added a finite-sample bounded-outcome interval for the cluster-average effect under complete randomization.

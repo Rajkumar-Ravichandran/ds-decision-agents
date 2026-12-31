@@ -6,7 +6,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from dsal.causal.randomization import bounded_cluster_ate_interval, cluster_randomization_test
+from dsal.causal.randomization import (
+    bernoulli_cluster_randomization_test,
+    bounded_cluster_ate_interval,
+    cluster_randomization_test,
+)
 
 
 def test_exact_two_sided_test_enumerates_all_fixed_count_assignments() -> None:
@@ -379,3 +383,205 @@ def test_rejects_non_finite_test_statistics() -> None:
 
     with pytest.raises(ValueError, match="test statistics must be finite"):
         cluster_randomization_test(data, "t", "y", "site")
+
+
+def test_bernoulli_test_weights_all_independent_assignments_by_known_probabilities() -> None:
+    probabilities = np.array([0.2, 0.6, 0.8])
+    treatment = np.array([1, 0, 1])
+    untreated = np.array([2.0, 1.0, 4.0])
+    effect = 1.0
+    sizes = np.array([1, 2, 3])
+    rows = [
+        {
+            "site": f"site-{index}",
+            "treatment": int(treatment[index]),
+            "outcome": untreated[index] + effect * treatment[index],
+            "probability": probabilities[index],
+        }
+        for index in range(len(treatment))
+        for _ in range(sizes[index])
+    ]
+
+    result = bernoulli_cluster_randomization_test(
+        pd.DataFrame(rows),
+        "treatment",
+        "outcome",
+        "site",
+        "probability",
+        null_effect=effect,
+    )
+
+    allocations = np.array(
+        [[(code >> index) & 1 for index in range(len(treatment))] for code in range(8)]
+    )
+    candidate_statistics = []
+    allocation_probabilities = []
+    for allocation in allocations:
+        treated_mean = (
+            np.sum(sizes * allocation * (untreated + effect) / probabilities) / sizes.sum()
+        )
+        control_mean = (
+            np.sum(sizes * (1 - allocation) * untreated / (1 - probabilities)) / sizes.sum()
+        )
+        candidate_statistics.append(treated_mean - control_mean)
+        allocation_probabilities.append(
+            np.prod(np.where(allocation == 1, probabilities, 1 - probabilities))
+        )
+    observed_code = sum(int(value) << index for index, value in enumerate(treatment))
+    observed_statistic = candidate_statistics[observed_code]
+    expected = sum(
+        probability
+        for statistic, probability in zip(
+            candidate_statistics, allocation_probabilities, strict=True
+        )
+        if abs(statistic) >= abs(observed_statistic) - 1e-12 * max(1, abs(observed_statistic))
+    )
+    expected_greater = sum(
+        probability
+        for statistic, probability in zip(
+            candidate_statistics, allocation_probabilities, strict=True
+        )
+        if statistic >= observed_statistic - 1e-12 * max(1, abs(observed_statistic))
+    )
+    expected_less = sum(
+        probability
+        for statistic, probability in zip(
+            candidate_statistics, allocation_probabilities, strict=True
+        )
+        if statistic <= observed_statistic + 1e-12 * max(1, abs(observed_statistic))
+    )
+    greater_result = bernoulli_cluster_randomization_test(
+        pd.DataFrame(rows),
+        "treatment",
+        "outcome",
+        "site",
+        "probability",
+        null_effect=effect,
+        alternative="greater",
+    )
+    less_result = bernoulli_cluster_randomization_test(
+        pd.DataFrame(rows),
+        "treatment",
+        "outcome",
+        "site",
+        "probability",
+        null_effect=effect,
+        alternative="less",
+    )
+
+    assert result.statistic == pytest.approx(observed_statistic)
+    assert result.p_value == pytest.approx(expected)
+    assert greater_result.p_value == pytest.approx(expected_greater)
+    assert less_result.p_value == pytest.approx(expected_less)
+    assert result.assignments_enumerated == 8
+    assert result.to_dict()["assignment_mechanism"].startswith("independent cluster Bernoulli")
+
+
+@pytest.mark.parametrize("treatment", [[0, 0, 0], [1, 1, 1]])
+def test_bernoulli_test_is_defined_when_observed_assignment_has_one_arm_only(treatment) -> None:
+    data = pd.DataFrame(
+        {
+            "site": ["a", "b", "c"],
+            "treatment": treatment,
+            "outcome": [1.0, 2.0, 3.0],
+            "probability": [0.2, 0.5, 0.8],
+        }
+    )
+
+    result = bernoulli_cluster_randomization_test(
+        data, "treatment", "outcome", "site", "probability"
+    )
+
+    assert result.assignments_enumerated == 8
+    assert 0 <= result.p_value <= 1
+
+
+def test_bernoulli_test_p_values_are_super_uniform_over_the_full_design() -> None:
+    probabilities = np.array([0.15, 0.35, 0.65, 0.85])
+    untreated = np.array([-2.0, 1.0, 3.0, 0.0])
+    effect = 1.75
+    allocation_probabilities = []
+    p_values = []
+    for code in range(1 << len(probabilities)):
+        treatment = np.array([(code >> index) & 1 for index in range(len(probabilities))])
+        data = pd.DataFrame(
+            {
+                "site": np.arange(len(probabilities)),
+                "treatment": treatment,
+                "outcome": untreated + effect * treatment,
+                "probability": probabilities,
+            }
+        )
+        result = bernoulli_cluster_randomization_test(
+            data,
+            "treatment",
+            "outcome",
+            "site",
+            "probability",
+            null_effect=effect,
+        )
+        p_values.append(result.p_value)
+        allocation_probabilities.append(
+            np.prod(np.where(treatment == 1, probabilities, 1 - probabilities))
+        )
+
+    for alpha in sorted({0.05, 0.1, 0.25, 0.5, 0.75, 1.0, *p_values}):
+        rejection_probability = sum(
+            probability
+            for p_value, probability in zip(p_values, allocation_probabilities, strict=True)
+            if p_value <= alpha + 1e-12
+        )
+        assert rejection_probability <= alpha + 1e-12
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda data: data.assign(probability=0.0), "strictly between 0 and 1"),
+        (
+            lambda data: data.assign(
+                probability=np.where(data.index == 0, 0.6, data["probability"])
+            ),
+            "constant within each cluster",
+        ),
+        (
+            lambda data: data.assign(treatment=np.where(data.index == 1, 0, data["treatment"])),
+            "constant within each cluster",
+        ),
+    ],
+)
+def test_bernoulli_test_rejects_invalid_cluster_design_inputs(change, message) -> None:
+    data = pd.DataFrame(
+        {
+            "site": ["a", "a", "b", "c"],
+            "treatment": [1, 1, 0, 1],
+            "outcome": [2.0, 2.0, 1.0, 3.0],
+            "probability": [0.2, 0.2, 0.5, 0.8],
+        }
+    )
+
+    with pytest.raises(ValueError, match=message):
+        bernoulli_cluster_randomization_test(
+            change(data), "treatment", "outcome", "site", "probability"
+        )
+
+
+def test_bernoulli_test_enforces_assignment_enumeration_cap() -> None:
+    data = pd.DataFrame(
+        {
+            "site": range(4),
+            "treatment": [1, 1, 0, 0],
+            "outcome": [1.0, 2.0, 3.0, 4.0],
+            "probability": [0.5] * 4,
+        }
+    )
+
+    with pytest.raises(ValueError, match="needs 16 assignments.*max_assignments=8"):
+        bernoulli_cluster_randomization_test(
+            data,
+            "treatment",
+            "outcome",
+            "site",
+            "probability",
+            max_assignments=8,
+        )

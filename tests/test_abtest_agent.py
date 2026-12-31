@@ -172,6 +172,23 @@ def test_rules_eval_and_abstention_metrics(tmp_path):
     assert s["tokens_per_decision"] == 0
 
 
+def test_rules_eval_resume_recovers_torn_final_result_row(tmp_path):
+    run_dir = run_abtest_eval(
+        "torn-result-resume", "rules", seeds=[0], workers=1, n_scenarios=2, run_dir=tmp_path
+    )
+    results_path = run_dir / "results.jsonl"
+    first_complete_row = results_path.read_bytes().splitlines(keepends=True)[0]
+    results_path.write_bytes(first_complete_row + b'{"scenario_id":"interrupted"')
+
+    resumed_dir = run_abtest_eval(
+        "torn-result-resume", "rules", seeds=[0], workers=1, n_scenarios=2, run_dir=tmp_path
+    )
+
+    assert resumed_dir == run_dir
+    assert len(read_results(run_dir)) == 2
+    assert results_path.read_bytes().endswith(b"\n")
+
+
 def test_rules_baseline_accuracy_uses_each_seeded_run(tmp_path):
     run_dir = run_abtest_eval(
         "baseline-rate", "rules", seeds=[0], workers=1, n_scenarios=2, run_dir=tmp_path / "run"

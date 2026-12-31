@@ -78,6 +78,9 @@ dependency lockfile, and adjacent editable `ds-agent-core` source when available
 check whether two runs used the same local code. It does not identify remote model weights or
 provider-side changes. A run cannot resume after its source fingerprint changes. Older runs with
 no fingerprint need a new run name so that results from unknown code versions are not combined.
+Evaluation config and summary files use atomic replacement. On resume, the runner drops the final
+JSONL row if it has no newline, even if its JSON text parses. A malformed newline-terminated row
+stops the run with a clear error. Completed result rows are synced before the evaluator continues.
 
 ## Agent memory confidence evaluation
 

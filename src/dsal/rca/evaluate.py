@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 
+from dsal.artifacts import append_jsonl_result, atomic_write_text, read_jsonl_results
 from dsal.llm import ChatModel, LiteLLMModel
 from dsal.paths import DATA_HOME
 from dsal.provenance import source_fingerprint
@@ -103,10 +104,7 @@ def score_report(report: dict[str, Any] | None, truth: Truth) -> dict[str, Any]:
 
 
 def read_results(run_dir: Path) -> list[dict[str, Any]]:
-    path = run_file(run_dir, "results.jsonl")
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return read_jsonl_results(run_file(run_dir, "results.jsonl"))
 
 
 def run_rca_eval(
@@ -154,7 +152,7 @@ def run_rca_eval(
         artifact_paths["results.jsonl"],
         config,
     )
-    artifact_paths["config.json"].write_text(json.dumps(config, indent=2))
+    atomic_write_text(artifact_paths["config.json"], json.dumps(config, indent=2) + "\n")
     log = EventLog(artifact_paths["events.jsonl"])
     done = {(r["item_id"], r["seed"]) for r in read_results(run_dir)}
     write_lock = threading.Lock()
@@ -194,8 +192,8 @@ def run_rca_eval(
             "prompt_tokens": ep.prompt_tokens if ep else 0,
             "completion_tokens": ep.completion_tokens if ep else 0,
         }
-        with write_lock, artifact_paths["results.jsonl"].open("a") as f:
-            f.write(json.dumps(row, default=str) + "\n")
+        with write_lock:
+            append_jsonl_result(artifact_paths["results.jsonl"], row)
         return row
 
     todo = [(sc, s) for sc in scenarios for s in cfg.seeds if (sc.id, s) not in done]
@@ -204,7 +202,7 @@ def run_rca_eval(
             fut.result()
 
     summary = summarize(read_results(run_dir))
-    artifact_paths["summary.json"].write_text(json.dumps(summary, indent=2))
+    atomic_write_text(artifact_paths["summary.json"], json.dumps(summary, indent=2) + "\n")
     return run_dir
 
 

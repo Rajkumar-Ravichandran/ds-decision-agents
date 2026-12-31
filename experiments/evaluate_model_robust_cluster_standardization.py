@@ -104,6 +104,7 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
                             "treatment": treatment[index],
                             "outcome": observed_cluster_mean[index] + individual_noise[index],
                             "baseline": baseline[index],
+                            "target_size": sizes[index],
                             "probability": probabilities[index],
                         }
                     )
@@ -134,6 +135,7 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
                         "probability",
                         covariates=("baseline",),
                         estimand=estimand,
+                        cluster_weight=("target_size" if estimand == "individual_average" else None),
                     )
                     records[key].append(
                         {
@@ -170,6 +172,7 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
                 "baseline_linked": "independent Bernoulli with known probability 0.75 when baseline >= 0 and 0.25 otherwise",
             },
             "cluster_sizes": "2 or 8, with probability of size 8 increasing with baseline",
+            "cluster_size_timing": "fixed before assignment and supplied as the individual-average target weight",
             "baseline_mean": "2 + 2*x + 1.5*x^2 plus shared cluster noise",
             "treatment_effect": "1 + 0.8*x + 0.2*cluster_size",
             "working_model": "additive cluster-mean OLS on treatment and baseline; omits nonlinear baseline and treatment interaction",

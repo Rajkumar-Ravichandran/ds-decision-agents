@@ -429,26 +429,28 @@ def test_bernoulli_test_weights_all_independent_assignments_by_known_probabiliti
         )
     observed_code = sum(int(value) << index for index, value in enumerate(treatment))
     observed_statistic = candidate_statistics[observed_code]
+    observed_centered = observed_statistic - effect
     expected = sum(
         probability
         for statistic, probability in zip(
             candidate_statistics, allocation_probabilities, strict=True
         )
-        if abs(statistic) >= abs(observed_statistic) - 1e-12 * max(1, abs(observed_statistic))
+        if abs(statistic - effect)
+        >= abs(observed_centered) - 1e-12 * max(1, abs(observed_centered))
     )
     expected_greater = sum(
         probability
         for statistic, probability in zip(
             candidate_statistics, allocation_probabilities, strict=True
         )
-        if statistic >= observed_statistic - 1e-12 * max(1, abs(observed_statistic))
+        if statistic - effect >= observed_centered - 1e-12 * max(1, abs(observed_centered))
     )
     expected_less = sum(
         probability
         for statistic, probability in zip(
             candidate_statistics, allocation_probabilities, strict=True
         )
-        if statistic <= observed_statistic + 1e-12 * max(1, abs(observed_statistic))
+        if statistic - effect <= observed_centered + 1e-12 * max(1, abs(observed_centered))
     )
     greater_result = bernoulli_cluster_randomization_test(
         pd.DataFrame(rows),
@@ -469,12 +471,71 @@ def test_bernoulli_test_weights_all_independent_assignments_by_known_probabiliti
         alternative="less",
     )
 
-    assert result.statistic == pytest.approx(observed_statistic)
+    assert result.statistic == pytest.approx(observed_centered)
     assert result.p_value == pytest.approx(expected)
     assert greater_result.p_value == pytest.approx(expected_greater)
     assert less_result.p_value == pytest.approx(expected_less)
     assert result.assignments_enumerated == 8
     assert result.to_dict()["assignment_mechanism"].startswith("independent cluster Bernoulli")
+
+
+def test_bernoulli_two_sided_test_centers_on_the_candidate_effect() -> None:
+    probabilities = np.array([0.2, 0.4, 0.6, 0.8])
+    treatment = np.array([1, 1, 0, 0])
+    untreated = np.array([0.0, 1.0, 2.0, 5.0])
+    effect = 3.0
+    sizes = np.array([1, 2, 1, 3])
+    rows = [
+        {
+            "site": f"site-{index}",
+            "treatment": int(treatment[index]),
+            "outcome": untreated[index] + effect * treatment[index],
+            "probability": probabilities[index],
+        }
+        for index in range(len(treatment))
+        for _ in range(sizes[index])
+    ]
+    result = bernoulli_cluster_randomization_test(
+        pd.DataFrame(rows), "treatment", "outcome", "site", "probability", null_effect=effect
+    )
+
+    allocations = np.array(
+        [[(code >> index) & 1 for index in range(len(treatment))] for code in range(16)]
+    )
+    statistics = np.array(
+        [
+            np.sum(
+                sizes * allocation * (untreated + effect) / probabilities
+                - sizes * (1 - allocation) * untreated / (1 - probabilities)
+            )
+            / sizes.sum()
+            for allocation in allocations
+        ]
+    )
+    allocation_probabilities = np.prod(
+        np.where(allocations == 1, probabilities, 1 - probabilities), axis=1
+    )
+    observed_code = sum(int(value) << index for index, value in enumerate(treatment))
+    observed_centered = statistics[observed_code] - effect
+    expected = sum(
+        probability
+        for statistic, probability in zip(statistics, allocation_probabilities, strict=True)
+        if abs(statistic - effect)
+        >= abs(observed_centered) - 1e-12 * max(1, abs(observed_centered))
+    )
+    uncentered = sum(
+        probability
+        for statistic, probability in zip(statistics, allocation_probabilities, strict=True)
+        if abs(statistic)
+        >= abs(statistics[observed_code])
+        - 1e-12 * max(1, abs(statistics[observed_code]))
+    )
+
+    assert result.statistic == pytest.approx(observed_centered)
+    assert result.p_value == pytest.approx(expected)
+    assert expected == pytest.approx(0.1904)
+    assert uncentered == pytest.approx(0.568)
+    assert result.p_value != pytest.approx(uncentered)
 
 
 @pytest.mark.parametrize("treatment", [[0, 0, 0], [1, 1, 1]])

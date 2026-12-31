@@ -191,8 +191,9 @@ For a small independent Bernoulli cluster trial, `bernoulli_cluster_randomizatio
 all assignments and weights each allocation by its known design probability. It uses a
 cluster-size-weighted Horvitz-Thompson contrast, which remains defined when an allocation has no
 treated or no control clusters. It tests only the sharp null of one constant additive effect across
-clusters; it does not test a heterogeneous average-effect null. Blocked or dependent assignment is
-not supported. See the [formula, worked example, and limits](docs/bernoulli-cluster-randomization.md).
+clusters; its exact test statistic is centered on the candidate effect. It does not test a
+heterogeneous average-effect null. Blocked or dependent assignment is not supported. See the
+[formula, worked example, and limits](docs/bernoulli-cluster-randomization.md).
 
 When the ICC or cluster size is uncertain, use `decide abtest-cluster-sensitivity` to compare a
 bounded grid of assumptions. It reports required clusters and participants for each scenario. It

@@ -30,6 +30,7 @@ class ClusterStandardizationResult:
     control_clusters: int
     observations: int
     estimand: ClusterEstimand
+    cluster_weight_source: str
     method: str
 
     def to_dict(self) -> dict[str, str | float | int]:
@@ -45,6 +46,7 @@ def cluster_standardized_mean_difference(
     *,
     covariates: tuple[str, ...] | list[str] = (),
     estimand: ClusterEstimand = "cluster_average",
+    cluster_weight: str | None = None,
     confidence_level: float = 0.95,
 ) -> ClusterStandardizationResult:
     """Estimate a model-robust marginal mean difference in a cluster-randomized trial.
@@ -59,7 +61,11 @@ def cluster_standardized_mean_difference(
     ``assignment_probability`` must name a column with the known probability of
     treatment assignment for each cluster. It is not estimated from outcomes.
     ``estimand="cluster_average"`` gives each cluster equal weight;
-    ``estimand="individual_average"`` weights each cluster by its observed size.
+    ``estimand="individual_average"`` weights each cluster by its observed size
+    unless ``cluster_weight`` names a positive, cluster-constant target-population
+    weight. A fixed pre-treatment cluster size is a common target weight. The
+    individual-average interpretation requires these weights to represent the
+    same target population under both treatment assignments.
     Inference uses a delete-one-cluster jackknife and a t reference distribution
     with ``clusters - 1`` degrees of freedom.
 
@@ -88,6 +94,18 @@ def cluster_standardized_mean_difference(
         raise ValueError("treatment, outcome, cluster, probability, and covariates must not be missing")
     if estimand not in {"cluster_average", "individual_average"}:
         raise ValueError("estimand must be 'cluster_average' or 'individual_average'")
+    if cluster_weight is not None and (
+        not isinstance(cluster_weight, str) or not cluster_weight.strip()
+    ):
+        raise ValueError("cluster_weight must be a non-empty column name")
+    if cluster_weight is not None and estimand != "individual_average":
+        raise ValueError("cluster_weight is only supported with estimand='individual_average'")
+    if cluster_weight is not None and cluster_weight in names:
+        raise ValueError("cluster_weight must name a column separate from the model inputs")
+    if cluster_weight is not None and cluster_weight not in df.columns:
+        raise KeyError(f"Unknown cluster_weight column: {cluster_weight}")
+    if cluster_weight is not None and df[cluster_weight].isna().any():
+        raise ValueError("cluster_weight must not be missing")
     if isinstance(confidence_level, (bool, np.bool_)):
         raise ValueError("confidence_level must be finite and between 0 and 1")
     try:
@@ -156,7 +174,34 @@ def cluster_standardized_mean_difference(
             for values in covariate_values
         ]
     ) if covariate_values else np.empty((n_clusters, 0), dtype=float)
-    weights = cluster_size if estimand == "individual_average" else np.ones(n_clusters)
+    if estimand == "individual_average":
+        if cluster_weight is None:
+            weights = cluster_size.copy()
+            cluster_weight_source = "observed_row_count"
+        else:
+            raw_weights = df[cluster_weight].to_numpy()
+            if any(isinstance(value, (bool, np.bool_)) for value in raw_weights):
+                raise ValueError("cluster_weight must contain finite positive numeric values")
+            try:
+                values = pd.to_numeric(df[cluster_weight], errors="raise").to_numpy(dtype=float)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("cluster_weight must contain finite positive numeric values") from exc
+            if not np.isfinite(values).all() or np.any(values <= 0):
+                raise ValueError("cluster_weight must contain finite positive numeric values")
+            weight_min = np.full(n_clusters, np.inf)
+            weight_max = np.full(n_clusters, -np.inf)
+            np.minimum.at(weight_min, cluster_codes, values)
+            np.maximum.at(weight_max, cluster_codes, values)
+            if not np.array_equal(weight_min, weight_max):
+                raise ValueError("cluster_weight must be constant within each cluster")
+            weights = weight_min
+            cluster_weight_source = f"column:{cluster_weight}"
+        weights = weights / weights.max()
+        if not np.isfinite(weights).all() or np.any(weights <= 0):
+            raise ValueError("cluster_weight range is too large to represent safely")
+    else:
+        weights = np.ones(n_clusters)
+        cluster_weight_source = "equal_cluster"
 
     treated_clusters = int(treatment_by_cluster.sum())
     control_clusters = n_clusters - treated_clusters
@@ -252,5 +297,6 @@ def cluster_standardized_mean_difference(
         control_clusters=control_clusters,
         observations=len(df),
         estimand=estimand,
+        cluster_weight_source=cluster_weight_source,
         method="cluster-mean OLS standardization with delete-one-cluster jackknife",
     )

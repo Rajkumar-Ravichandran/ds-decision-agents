@@ -159,6 +159,79 @@ def test_cluster_and_individual_estimands_are_distinct_when_sizes_and_effects_va
     assert cluster_result.estimate != pytest.approx(individual_result.estimate)
 
 
+def test_individual_average_can_use_fixed_cluster_population_weights() -> None:
+    treatment = [1, 1, 1, 0, 0, 0]
+    outcome = [1.0, 3.0, 2.0, 8.0, 7.0, 9.0]
+    observed_sizes = [1, 2, 3, 4, 5, 6]
+    target_sizes = [6, 5, 4, 3, 2, 1]
+    data = _rows(treatment, outcome, sizes=observed_sizes).assign(
+        target_size=np.repeat(target_sizes, observed_sizes)
+    )
+
+    result = cluster_standardized_mean_difference(
+        data,
+        "assigned",
+        "outcome",
+        "site",
+        "probability",
+        estimand="individual_average",
+        cluster_weight="target_size",
+    )
+
+    treatment_array = np.asarray(treatment)
+    outcome_array = np.asarray(outcome)
+    weights = np.asarray(target_sizes)
+    predicted_control = outcome_array[treatment_array == 0].mean()
+    predicted_treated = outcome_array[treatment_array == 1].mean()
+    expected_control = np.average(
+        predicted_control
+        + (treatment_array == 0) * (outcome_array - predicted_control) / 0.5,
+        weights=weights,
+    )
+    expected_treated = np.average(
+        predicted_treated
+        + (treatment_array == 1) * (outcome_array - predicted_treated) / 0.5,
+        weights=weights,
+    )
+    expected = expected_treated - expected_control
+    assert result.estimate == pytest.approx(expected)
+    assert result.cluster_weight_source == "column:target_size"
+    assert result.to_dict()["cluster_weight_source"] == "column:target_size"
+
+
+def test_weight_source_is_reported_for_default_and_cluster_average_estimands() -> None:
+    data = _rows([1, 1, 1, 0, 0, 0], [1, 2, 3, 4, 5, 6], sizes=[1, 2, 3, 4, 5, 6])
+
+    individual = cluster_standardized_mean_difference(
+        data, "assigned", "outcome", "site", "probability", estimand="individual_average"
+    )
+    cluster = cluster_standardized_mean_difference(
+        data, "assigned", "outcome", "site", "probability", estimand="cluster_average"
+    )
+
+    assert individual.cluster_weight_source == "observed_row_count"
+    assert cluster.cluster_weight_source == "equal_cluster"
+
+
+def test_large_target_weights_are_rescaled_without_overflow() -> None:
+    data = _rows([1, 1, 1, 0, 0, 0], [1, 2, 3, 4, 5, 6]).assign(
+        target_weight=np.full(6, 1e308)
+    )
+
+    result = cluster_standardized_mean_difference(
+        data,
+        "assigned",
+        "outcome",
+        "site",
+        "probability",
+        estimand="individual_average",
+        cluster_weight="target_weight",
+    )
+
+    assert np.isfinite(result.estimate)
+    assert result.cluster_weight_source == "column:target_weight"
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -208,6 +281,65 @@ def test_rejects_rank_deficient_model_and_insufficient_arm_sizes() -> None:
     with pytest.raises(ValueError, match="two treated and two control"):
         cluster_standardized_mean_difference(
             too_few_in_arm, "assigned", "outcome", "site", "probability"
+        )
+
+
+@pytest.mark.parametrize(
+    ("weights", "message"),
+    [
+        ([0, 1, 1, 1, 1, 1], "finite positive numeric values"),
+        ([True, 2, 3, 4, 5, 6], "finite positive numeric values"),
+        ([1, 2, 3, 4, 5, np.inf], "finite positive numeric values"),
+        ([1, 2, 3, 4, 5, "six"], "finite positive numeric values"),
+    ],
+)
+def test_rejects_invalid_cluster_target_weights(weights, message) -> None:
+    data = _rows([1, 1, 1, 0, 0, 0], [1, 2, 3, 4, 5, 6]).assign(
+        target_weight=np.asarray(weights, dtype=object)
+    )
+
+    with pytest.raises(ValueError, match=message):
+        cluster_standardized_mean_difference(
+            data,
+            "assigned",
+            "outcome",
+            "site",
+            "probability",
+            estimand="individual_average",
+            cluster_weight="target_weight",
+        )
+
+
+def test_rejects_cluster_target_weight_that_varies_within_a_cluster() -> None:
+    data = _rows(
+        [1, 1, 1, 0, 0, 0],
+        [1, 2, 3, 4, 5, 6],
+        sizes=[2, 1, 1, 1, 1, 1],
+    ).assign(target_weight=[10, 11, 20, 30, 40, 50, 60])
+
+    with pytest.raises(ValueError, match="constant within each cluster"):
+        cluster_standardized_mean_difference(
+            data,
+            "assigned",
+            "outcome",
+            "site",
+            "probability",
+            estimand="individual_average",
+            cluster_weight="target_weight",
+        )
+
+
+def test_cluster_target_weights_are_only_valid_for_individual_average() -> None:
+    data = _rows([1, 1, 1, 0, 0, 0], [1, 2, 3, 4, 5, 6]).assign(target_weight=1)
+
+    with pytest.raises(ValueError, match="only supported with estimand='individual_average'"):
+        cluster_standardized_mean_difference(
+            data,
+            "assigned",
+            "outcome",
+            "site",
+            "probability",
+            cluster_weight="target_weight",
         )
 
 

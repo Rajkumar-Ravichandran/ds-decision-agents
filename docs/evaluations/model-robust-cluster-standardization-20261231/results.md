@@ -24,6 +24,7 @@ The simulation links cluster size to a baseline variable and makes treatment eff
   - balanced: independent Bernoulli(0.5) at cluster level.
   - baseline_linked: independent Bernoulli with known probability 0.75 when baseline >= 0 and 0.25 otherwise.
 - Cluster sizes: 2 or 8, with probability of size 8 increasing with baseline.
+- Cluster size timing: fixed before assignment and supplied as the individual-average target weight.
 - Baseline mean: 2 + 2*x + 1.5*x^2 plus shared cluster noise.
 - Treatment effect: 1 + 0.8*x + 0.2*cluster_size.
 - Working model: additive cluster-mean OLS on treatment and baseline; omits nonlinear baseline and treatment interaction.

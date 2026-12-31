@@ -182,10 +182,13 @@ participant. It does not provide a confidence interval or test only a zero avera
 For independent Bernoulli cluster assignment with known probabilities, `cluster_standardized_mean_difference`
 adds model-robust residual correction to an additive cluster-mean OLS model. Select the equal-cluster
 or row-weighted target with `estimand="cluster_average"` or `"individual_average"`. It reports a
-delete-one-cluster jackknife t interval. Use it only when the assignment probabilities are known from
-the design. Its interval is approximate and can be unreliable with few clusters. The implementation
-does not support blocked or fixed-count assignment. See the [formula, example, assumptions, and
-simulation](docs/model-robust-cluster-standardization.md).
+delete-one-cluster jackknife t interval. For an individual-average effect, pass a fixed pre-treatment
+cluster population size with `cluster_weight="column_name"` when observed row counts do not define
+the target. Without that argument, the estimator uses observed row counts. A fixed weight does not
+correct participant selection or missing outcomes. Use it only when assignment probabilities are
+known from the design. Its interval is approximate and can be unreliable with few clusters. The
+implementation does not support blocked or fixed-count assignment. See the [formula, example,
+assumptions, and simulation](docs/model-robust-cluster-standardization.md).
 
 For a small independent Bernoulli cluster trial, `bernoulli_cluster_randomization_test` enumerates
 all assignments and weights each allocation by its known design probability. It uses a

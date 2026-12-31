@@ -15,10 +15,11 @@ result = cluster_standardized_mean_difference(
     assignment_probability="treatment_probability",
     covariates=("baseline_rate", "site_size"),
     estimand="individual_average",
+    cluster_weight="baseline_site_size",
 )
 ```
 
-The input is row level. Treatment and assignment probability must be constant within cluster. Outcomes and numeric baseline covariates are averaged within cluster before model fitting. The assignment probability must be known from the design; the function does not estimate it.
+The input is row level. Treatment and assignment probability must be constant within cluster. Outcomes and numeric baseline covariates are averaged within cluster before model fitting. The assignment probability must be known from the design; the function does not estimate it. `cluster_weight` names a positive, finite value repeated within each cluster. For an individual-average effect, use a weight that describes the target population before treatment assignment, such as the roster size at randomization.
 
 ## Estimands and calculation
 
@@ -29,7 +30,9 @@ For cluster `i`, let `A_i` be assignment, `p_i` its known treatment probability,
 where `p_i(1)=p_i` and `p_i(0)=1-p_i`. The reported effect is `mu_hat(1)-mu_hat(0)`.
 
 - `cluster_average` sets each cluster weight to one.
-- `individual_average` weights each cluster by its observed row count.
+- `individual_average` uses `cluster_weight` when supplied. Without it, the estimator uses the observed row count for backward compatibility and reports `cluster_weight_source="observed_row_count"`. A supplied column is reported as `column:<name>`.
+
+The individual-average interpretation requires the weights to describe the same target population under both treatment assignments. The default observed row count is valid only when cluster size and represented participants are fixed before assignment. A fixed weight alone does not correct participant entry or exit, selective row inclusion, or missing outcomes. The function requires complete observed rows and does not determine whether their cluster means represent the target population.
 
 The working model is cluster-mean OLS with an intercept, treatment indicator, and optional numeric baseline covariate means. The residual correction protects the point estimator from misspecification of this conditional mean model under the stated randomized assignment design. It does not protect against incorrect probabilities, post-treatment covariates, missing data, or violations of the assignment assumptions.
 
@@ -37,7 +40,7 @@ The working model is cluster-mean OLS with an intercept, treatment indicator, an
 
 The function refits the working model after deleting each cluster. It uses the delete-one-cluster jackknife standard error and a two-sided Student t reference with `number of clusters - 1` degrees of freedom. This is an approximate interval and p-value. It is not an exact randomization procedure and can be unreliable with few clusters or extreme assignment probabilities.
 
-The supported use case is independent Bernoulli assignment at the cluster level with known probabilities strictly between zero and one. The implementation requires at least two treated and two control clusters, complete finite numeric outcomes and covariates, and a full-rank working model in every deletion. It does not implement blocked or fixed-count assignment, GLM, GEE, mixed models, outcome missingness, or repeated-treatment designs. It supports only additive covariate terms as supplied; callers can create baseline interaction columns before calling the function, but should justify the model and report those terms.
+The supported use case is independent Bernoulli assignment at the cluster level with known probabilities strictly between zero and one. A supplied `cluster_weight` must be a separate column, finite and positive, and constant within each cluster. The implementation rescales weights before averaging and rejects ranges that cannot be represented safely. It requires at least two treated and two control clusters, complete finite numeric outcomes and covariates, and a full-rank working model in every deletion. It does not implement blocked or fixed-count assignment, GLM, GEE, mixed models, outcome missingness, or repeated-treatment designs. It supports only additive covariate terms as supplied; callers can create baseline interaction columns before calling the function, but should justify the model and report those terms.
 
 This implementation follows the model-robust standardization estimator described by Li et al. (2025). It is an independent implementation and is not a port of the R package. The original paper has a published correction for table labels; the authors report that the substantive results are unchanged.
 

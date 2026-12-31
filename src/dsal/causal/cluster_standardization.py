@@ -29,6 +29,12 @@ class ClusterStandardizationResult:
     treated_clusters: int
     control_clusters: int
     observations: int
+    cluster_size_min: int
+    cluster_size_max: int
+    cluster_size_cv: float
+    leave_one_cluster_out_effect_min: float
+    leave_one_cluster_out_effect_max: float
+    leave_one_cluster_out_sign_reversal_count: int
     estimand: ClusterEstimand
     cluster_weight_source: str
     method: str
@@ -260,6 +266,18 @@ def cluster_standardized_mean_difference(
         mask[index] = False
         deletion_estimates[index] = estimate(mask, label)[0]
 
+    # These summaries expose cluster-size imbalance and the spread of the
+    # deletion estimates already used by the jackknife. They do not apply a
+    # universal fragility threshold or expose raw cluster labels.
+    estimate_sign = np.sign(point_estimate)
+    sign_reversals = (
+        int(np.count_nonzero(np.sign(deletion_estimates) == -estimate_sign))
+        if estimate_sign != 0
+        else 0
+    )
+    mean_cluster_size = float(cluster_size.mean())
+    cluster_size_cv = float(cluster_size.std(ddof=0) / mean_cluster_size)
+
     jackknife_center = float(deletion_estimates.mean())
     standard_error = float(
         math.sqrt(
@@ -296,6 +314,12 @@ def cluster_standardized_mean_difference(
         treated_clusters=treated_clusters,
         control_clusters=control_clusters,
         observations=len(df),
+        cluster_size_min=int(cluster_size.min()),
+        cluster_size_max=int(cluster_size.max()),
+        cluster_size_cv=cluster_size_cv,
+        leave_one_cluster_out_effect_min=float(deletion_estimates.min()),
+        leave_one_cluster_out_effect_max=float(deletion_estimates.max()),
+        leave_one_cluster_out_sign_reversal_count=sign_reversals,
         estimand=estimand,
         cluster_weight_source=cluster_weight_source,
         method="cluster-mean OLS standardization with delete-one-cluster jackknife",

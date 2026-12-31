@@ -108,6 +108,26 @@ def test_jackknife_interval_matches_manual_delete_one_cluster_calculation() -> N
     assert 0 <= result.p_value <= 1
 
 
+def test_result_reports_cluster_imbalance_and_leave_one_out_sensitivity() -> None:
+    data = _rows(
+        [1, 1, 1, 0, 0, 0],
+        [1.0, 10.0, 10.0, 6.0, 6.0, 6.0],
+        sizes=[1, 2, 3, 1, 2, 3],
+    )
+
+    result = cluster_standardized_mean_difference(
+        data, "assigned", "outcome", "site", "probability"
+    )
+
+    assert result.cluster_size_min == 1
+    assert result.cluster_size_max == 3
+    assert result.cluster_size_cv == pytest.approx(np.std([1, 2, 3, 1, 2, 3]) / 2)
+    assert result.leave_one_cluster_out_effect_min == pytest.approx(-0.5)
+    assert result.leave_one_cluster_out_effect_max == pytest.approx(4.0)
+    assert result.leave_one_cluster_out_sign_reversal_count == 2
+    assert result.to_dict()["leave_one_cluster_out_sign_reversal_count"] == 2
+
+
 def test_covariate_adjusted_estimate_uses_observed_arm_residual_correction() -> None:
     treatment = np.array([1, 0, 1, 0, 0, 1], dtype=float)
     outcome = np.array([3.2, 4.1, 5.8, 8.0, 9.5, 7.4])

@@ -16,6 +16,7 @@ from dsal.stats import paired_bootstrap_diff
 
 COMPARABLE_CONFIG_KEYS = (
     "model",
+    "source_fingerprint",
     "seeds",
     "n_scenarios",
     "scenario_seed",
@@ -144,6 +145,15 @@ def _validate_config(config: dict[str, Any], label: str) -> None:
     model = config.get("model")
     if not isinstance(model, str) or not model:
         raise ValueError(f"{label} model name must be a non-empty string")
+    fingerprint = config.get("source_fingerprint")
+    if (
+        not isinstance(fingerprint, str)
+        or len(fingerprint) != 64
+        or any(character not in "0123456789abcdef" for character in fingerprint)
+    ):
+        raise ValueError(
+            f"{label} source_fingerprint must be a 64-character lowercase SHA-256 digest"
+        )
     for field in ("n_scenarios", "workers", "max_steps"):
         value = config.get(field)
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:

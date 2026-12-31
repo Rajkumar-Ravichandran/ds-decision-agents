@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2026-12-31
 
+- Require paired A/B prompt runs to carry the same valid source fingerprint, so comparisons cannot mix code revisions; document the rerun rule and add mismatch and malformed-provenance coverage.
 - Sync each evaluation result row, recover from a torn final JSONL row, and atomically replace config and summary files across A/B, RCA, and causal runners.
 - Count leave-one-cluster-out estimates of exactly zero as loss of effect direction when the full-sample estimate is nonzero; add positive, negative, and zero-effect regression cases.
 - Report cluster-size imbalance and leave-one-cluster-out effect sensitivity from the cluster standardization jackknife fits, following recent CARE diagnostic guidance.

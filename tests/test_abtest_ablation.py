@@ -10,6 +10,7 @@ def _make_run(path, style, rows, **config_updates):
     config = {
         "kind": "abtest",
         "model": "ollama_chat/qwen3.5:4b",
+        "source_fingerprint": "a" * 64,
         "seeds": [0],
         "n_scenarios": 2,
         "scenario_seed": 0,
@@ -136,6 +137,25 @@ def test_comparison_rejects_mismatched_models(tmp_path):
     _make_run(unprescribed, "unprescribed", _rows(), model="different-model")
 
     with pytest.raises(ValueError, match="configurations differ for model"):
+        compare_run_directories(guided, unprescribed)
+
+
+def test_comparison_rejects_different_source_fingerprints(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    _make_run(guided, "guided", _rows())
+    _make_run(unprescribed, "unprescribed", _rows(), source_fingerprint="b" * 64)
+
+    with pytest.raises(ValueError, match="configurations differ for source_fingerprint"):
+        compare_run_directories(guided, unprescribed)
+
+
+@pytest.mark.parametrize("fingerprint", [None, "", "g" * 64, "a" * 63])
+def test_comparison_rejects_missing_or_invalid_source_fingerprint(tmp_path, fingerprint):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    _make_run(guided, "guided", _rows(), source_fingerprint=fingerprint)
+    _make_run(unprescribed, "unprescribed", _rows())
+
+    with pytest.raises(ValueError, match="source_fingerprint must be"):
         compare_run_directories(guided, unprescribed)
 
 

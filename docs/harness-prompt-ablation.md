@@ -28,6 +28,9 @@ plan is frozen. The model never receives scenario truth.
 - Confirmatory cases: scenario seed 1, with 45 A/B scenarios and five per trap family. The
   simulator structure is fixed; its generated records change with the scenario seed.
 - Pairing: identical scenario IDs and model seeds in both conditions.
+- Provenance: both run configs must contain the same SHA-256 source fingerprint. The comparison
+  rejects runs made from different working-tree code. If the source changes between conditions,
+  rerun both conditions with new run names before comparing them.
 - Sampling: temperature 0. Use one worker to avoid concurrent model requests.
 - Development: scenario seed 0 is reserved for integration checks. Do not include those results in
   the confirmatory comparison. Add model seeds only after the first run completes without
@@ -67,6 +70,10 @@ Runs are resumable. Re-run the same command with the same configuration after in
 runner preserves completed scenario rows and retries rows whose `stopped_reason` is `crash`. It
 keeps the event log as an attempt history. A crash that happens again remains visible as a failed
 row, and the comparison tool rejects either run until all paired cases complete without crashes.
+The comparison also rejects missing, malformed, or unequal source fingerprints. The fingerprint
+covers the working-tree agent package and dependency lockfiles, including the adjacent editable
+`ds-agent-core` package when present. It does not identify remote model weights or provider-side
+changes; record and match `model_revision` for the model artifact.
 
 ```sh
 export LITELLM_LOCAL_MODEL_COST_MAP=true

@@ -270,8 +270,11 @@ def cluster_standardized_mean_difference(
     # deletion estimates already used by the jackknife. They do not apply a
     # universal fragility threshold or expose raw cluster labels.
     estimate_sign = np.sign(point_estimate)
+    # A zero deletion estimate has no direction. Count it as a loss of the
+    # full-sample direction, but do not call it a reversal when the full
+    # estimate itself is zero.
     sign_reversals = (
-        int(np.count_nonzero(np.sign(deletion_estimates) == -estimate_sign))
+        int(np.count_nonzero(deletion_estimates * estimate_sign <= 0))
         if estimate_sign != 0
         else 0
     )

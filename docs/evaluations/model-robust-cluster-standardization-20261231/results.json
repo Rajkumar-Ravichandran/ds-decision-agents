@@ -3,50 +3,117 @@
     "seed": 20261231,
     "replicates": 200,
     "clusters": 40,
-    "assignment": "independent Bernoulli(0.5) at cluster level",
+    "assignment_profiles": {
+      "balanced": "independent Bernoulli(0.5) at cluster level",
+      "baseline_linked": "independent Bernoulli with known probability 0.75 when baseline >= 0 and 0.25 otherwise"
+    },
     "cluster_sizes": "2 or 8, with probability of size 8 increasing with baseline",
     "baseline_mean": "2 + 2*x + 1.5*x^2 plus shared cluster noise",
     "treatment_effect": "1 + 0.8*x + 0.2*cluster_size",
     "working_model": "additive cluster-mean OLS on treatment and baseline; omits nonlinear baseline and treatment interaction",
     "truth": "finite-population average of the generated cluster effects, equally or size weighted",
     "limits": [
-      "One synthetic data-generating process; not evidence for all assignment designs.",
+      "One synthetic data-generating process and two assignment profiles; not evidence for all assignment designs.",
       "The jackknife t interval is an approximation, not an exact finite-sample interval.",
       "Successful-run coverage is reported with failure counts; failures are not silently dropped."
     ]
   },
   "results": {
-    "cluster_average/unadjusted": {
+    "balanced/cluster_average/unadjusted": {
       "successful": 200,
       "failures": 0,
-      "bias": 0.05095673884702276,
-      "rmse": 1.133409457071082,
-      "coverage": 0.97,
-      "mean_interval_width": 4.7900870690143185
+      "bias": 0.004126741609077857,
+      "rmse": 1.0742268345928099,
+      "coverage": 0.975,
+      "coverage_wilson_95": [
+        0.942821659593358,
+        0.9892752803482386
+      ],
+      "mean_interval_width": 4.738775539071722
     },
-    "cluster_average/model_robust": {
+    "balanced/cluster_average/model_robust": {
       "successful": 200,
       "failures": 0,
-      "bias": 0.08101642029345918,
-      "rmse": 0.8474019118797458,
-      "coverage": 0.95,
-      "mean_interval_width": 3.569779673417104
+      "bias": 0.03786451589080043,
+      "rmse": 0.7046791198262627,
+      "coverage": 0.99,
+      "coverage_wilson_95": [
+        0.9642782382838231,
+        0.9972533418664555
+      ],
+      "mean_interval_width": 3.5554264983434596
     },
-    "individual_average/unadjusted": {
+    "balanced/individual_average/unadjusted": {
       "successful": 200,
       "failures": 0,
-      "bias": 0.0020097111790964117,
-      "rmse": 1.5173728038469574,
+      "bias": -0.04260909804914343,
+      "rmse": 1.460120040072541,
+      "coverage": 0.96,
+      "coverage_wilson_95": [
+        0.923067931799067,
+        0.9795943679338476
+      ],
+      "mean_interval_width": 6.191950786531147
+    },
+    "balanced/individual_average/model_robust": {
+      "successful": 200,
+      "failures": 0,
+      "bias": -0.01361723536840592,
+      "rmse": 0.8619788629648011,
       "coverage": 0.965,
-      "mean_interval_width": 6.258612091836711
+      "coverage_wilson_95": [
+        0.9295293884777092,
+        0.9829444579914328
+      ],
+      "mean_interval_width": 4.032605443857374
     },
-    "individual_average/model_robust": {
+    "baseline_linked/cluster_average/unadjusted": {
       "successful": 200,
       "failures": 0,
-      "bias": 0.014168210500148149,
-      "rmse": 0.9391050475422859,
-      "coverage": 0.955,
-      "mean_interval_width": 4.054804550575072
+      "bias": 1.8935633378850594,
+      "rmse": 2.2409874836825456,
+      "coverage": 0.64,
+      "coverage_wilson_95": [
+        0.5714152816600309,
+        0.7033080269543346
+      ],
+      "mean_interval_width": 4.722183408641012
+    },
+    "baseline_linked/cluster_average/model_robust": {
+      "successful": 200,
+      "failures": 0,
+      "bias": -0.13988225100208276,
+      "rmse": 1.01128484500382,
+      "coverage": 0.98,
+      "coverage_wilson_95": [
+        0.9497129130941735,
+        0.9921955735836505
+      ],
+      "mean_interval_width": 4.111207690178061
+    },
+    "baseline_linked/individual_average/unadjusted": {
+      "successful": 200,
+      "failures": 0,
+      "bias": 1.9352148569993615,
+      "rmse": 2.4674912477584647,
+      "coverage": 0.675,
+      "coverage_wilson_95": [
+        0.6073198511602996,
+        0.7360842846076571
+      ],
+      "mean_interval_width": 5.936456841704399
+    },
+    "baseline_linked/individual_average/model_robust": {
+      "successful": 200,
+      "failures": 0,
+      "bias": -0.15748877964940028,
+      "rmse": 1.1658541545662522,
+      "coverage": 0.95,
+      "coverage_wilson_95": [
+        0.9104218518612239,
+        0.972617354399236
+      ],
+      "mean_interval_width": 4.596035659100319
     }
   }
 }

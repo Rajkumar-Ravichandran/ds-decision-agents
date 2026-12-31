@@ -36,6 +36,7 @@ from dsal.run_paths import (
     run_file,
     validate_resume_config,
     validate_run_name,
+    validate_seeds,
 )
 from dsal.stats import item_bootstrap
 from dsal.tracing import Emit, EventLog
@@ -265,11 +266,12 @@ def run_causal_eval(
 ) -> Path:
     """Run every (scenario, seed) pair of the tier ("standard", "hard" or "all")."""
     validate_run_name(name)
+    seeds = validate_seeds(seeds)
     model_name = model if isinstance(model, str) else model.name
     cfg = CausalRunConfig(
         name,
         model_name,
-        list(seeds),
+        seeds,
         n_scenarios,
         scenario_seed,
         workers,

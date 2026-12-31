@@ -11,7 +11,7 @@ import typer
 from dotenv import load_dotenv
 from rich.console import Console
 
-from dsal.run_paths import validate_run_name
+from dsal.run_paths import validate_run_name, validate_seeds
 
 load_dotenv()
 app = typer.Typer(
@@ -22,7 +22,13 @@ console = Console()
 
 
 def _seeds(text: str) -> list[int]:
-    return [int(x) for x in text.split(",")]
+    try:
+        return validate_seeds(int(value) for value in text.split(","))
+    except ValueError as exc:
+        raise typer.BadParameter(
+            "provide unique, non-negative integer seeds separated by commas",
+            param_hint="--seeds",
+        ) from exc
 
 
 def _run_name(name: str) -> str:

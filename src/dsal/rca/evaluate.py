@@ -32,6 +32,7 @@ from dsal.run_paths import (
     run_file,
     validate_resume_config,
     validate_run_name,
+    validate_seeds,
 )
 from dsal.stats import item_bootstrap
 from dsal.tracing import EventLog
@@ -127,6 +128,7 @@ def run_rca_eval(
     if mode not in ("agent", "baseline", "baseline_multi"):
         raise ValueError("mode must be 'agent', 'baseline', or 'baseline_multi'")
     validate_run_name(name)
+    seeds = validate_seeds(seeds)
     chat: ChatModel | None = None
     if mode == "agent":
         chat = LiteLLMModel(model, temperature=temperature) if isinstance(model, str) else model
@@ -135,7 +137,7 @@ def run_rca_eval(
         model=chat.name if chat else mode,
         mode=mode,
         critic=critic,
-        seeds=list(seeds),
+        seeds=seeds,
         n_scenarios=n_scenarios,
         scenario_seed=scenario_seed,
         workers=workers,

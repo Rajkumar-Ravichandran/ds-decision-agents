@@ -4,6 +4,8 @@ This file records user-visible project changes by date.
 
 ## 2027-01-01
 
+- Add optional Bonferroni-adjusted family-wise intervals across all reported group policy estimates. Keep pointwise intervals as the default and report the correction scope.
+
 - Add paired scenario-bootstrap intervals for prompt-ablation safety and efficiency outcomes. Average repeated model seeds within each scenario before resampling, and document latency limits.
 - Add local seal and verify commands for completed evaluation runs. The manifest records hashes
   and byte sizes for standard artifacts without copying their contents.

@@ -28,6 +28,7 @@ result = cross_fitted_policy_value_by_group(
     folds=5,
     seed=20261221,
     cluster="site_id",
+    familywise_alpha=0.05,
 )
 
 for group in result.groups:
@@ -50,11 +51,17 @@ propensity relations.
   group silently.
 - The overall estimate is fitted on all rows. It is not a weighted average of group estimates when
   subgroup models differ.
+- By default, the five intervals in each group are pointwise 95% intervals. Set
+  `familywise_alpha=0.05` to apply a Bonferroni adjustment across all five reported estimates in
+  every group. The result reports the correction and family size. Overall intervals remain
+  pointwise. The adjustment targets the family-wide error rate for those listed group intervals
+  under the estimator's interval approximations. It does not establish fairness or causal
+  identification.
 
 ## Limits
 
 This function estimates policy value within observed groups. It does not estimate treatment-effect
-heterogeneity, test fairness, or recommend a treatment. Its pointwise 95% intervals are not
-adjusted for multiple comparisons. Small groups and few clusters can produce unreliable estimates.
+heterogeneity, test fairness, or recommend a treatment. By default, its pointwise 95% intervals
+are not adjusted for multiple comparisons. Small groups and few clusters can produce unreliable estimates.
 The usual causal identification assumptions still apply. The policy must be fixed before outcomes
 are observed, and the nuisance models must be adequate within each group.

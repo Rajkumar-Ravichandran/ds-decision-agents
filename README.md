@@ -37,12 +37,17 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 | `decide abtest --name RUN [--model rules]` | Experimentation agent over 45 scenarios (5 per trap family); `rules` runs the decision-tree reference |
 | `decide abtest-plan --input examples/experiment-portfolio.json` | Schedule preregistered experiments against sample-size, engineering, audience, and concurrency limits |
 | `decide abtest-cluster-plan --baseline-mean M --sd SD --mde-relative R --cluster-size N --icc ICC [--participant-retention Q]` | Plan a balanced cluster-mean t test and estimate enrollment totals for participant loss |
+| `decide abtest-sequential-binary ...` | Check a binary outcome at one preplanned interim look with family-wise coverage across a fixed look budget |
 | `decide rca --name RUN [--baseline] [--no-critic]` | Metric investigation over 40 scenarios; `--baseline` is significance test plus top contributor |
 | `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
 | `decide practice-causal [--tier standard|hard] [--rounds 5] [--socratic]` | Interactive causal cases with deterministic scoring; `--socratic` adds one design-identification check before each tool exercise |
 | `decide memory-calibration --input FILE [--out FILE]` | Score before/after belief confidence with Brier, log loss, ECE, expected update direction, and case-cluster bootstrap intervals |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
 | `decide report [RUN...]` | Markdown tables of runs ([docs/results/day2.md](docs/results/day2.md)) |
+
+For a binary metric, `abtest-sequential-binary` accepts arm success counts and sample sizes. It
+returns a conservative risk-difference interval that remains valid across the declared number of
+preplanned looks. See the [method, command, assumptions, and limits](docs/sequential-binary-monitoring.md).
 
 Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
 `summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.

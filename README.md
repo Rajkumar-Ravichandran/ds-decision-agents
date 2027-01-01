@@ -42,6 +42,7 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 | `decide causal --name RUN [--model baseline:design_rules] [--tier hard]` | Causal agent over 40 scenarios; baselines `adjust_all` and `design_rules`; `--tier standard` (default, the original 40), `hard`, or `all` (use `--n 80`) |
 | `decide practice-causal [--tier standard|hard] [--rounds 5] [--socratic]` | Interactive causal cases with deterministic scoring; `--socratic` adds one design-identification check before each tool exercise |
 | `decide memory-calibration --input FILE [--out FILE]` | Score before/after belief confidence with Brier, log loss, ECE, expected update direction, and case-cluster bootstrap intervals |
+| `decide seal-run --run-dir DIR` / `decide verify-run --run-dir DIR` | Record and check SHA-256 hashes for a completed run's standard artifacts |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
 | `decide report [RUN...]` | Markdown tables of runs ([docs/results/day2.md](docs/results/day2.md)) |
 
@@ -86,6 +87,17 @@ no fingerprint need a new run name so that results from unknown code versions ar
 Evaluation config and summary files use atomic replacement. On resume, the runner drops the final
 JSONL row if it has no newline, even if its JSON text parses. A malformed newline-terminated row
 stops the run with a clear error. Completed result rows are synced before the evaluator continues.
+
+After a run completes, use `decide seal-run --run-dir ~/.cache/ds-agent-lab/runs/RUN` to write a
+local `manifest.json` with the names, byte sizes, and SHA-256 hashes of its standard run artifacts.
+Use `decide verify-run --run-dir ...` before you share or compare the run. The manifest contains no
+artifact contents. A failed check reports file names and failure reasons only. The manifest is not
+signed. It detects later changes against the saved manifest; it does not prove who created the
+manifest, that the run was scientifically valid, or that model-provider behavior was unchanged.
+Keep the run files local when they contain private data.
+
+The [synthetic integrity example](examples/run-integrity-demo/) includes a sealed run. Check it
+with `uv run decide verify-run --run-dir examples/run-integrity-demo`.
 
 ## Agent memory confidence evaluation
 

@@ -2,6 +2,11 @@
 
 This file records user-visible project changes by date.
 
+## 2027-01-01
+
+- Marked zero-variation delete-one-cluster jackknife inference as unavailable, including variation at floating-point noise scale. The estimator retains its point estimate and returns null uncertainty fields instead of a zero-width interval and `p = 0`; the stress evaluator keeps these point estimates for bias and RMSE, excludes their intervals from coverage, and counts inference failures separately.
+- Added explicit coverage for missing cluster IDs.
+
 ## 2026-12-31
 
 - Corrected the reproduced 200-scenario multi-cause RCA baseline to 72.0% exact match (95% CI 65.5-78.0) and 29/29 two-cause cases; the prior README values did not match the current deterministic run.

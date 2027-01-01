@@ -16,13 +16,15 @@
     "limits": [
       "One synthetic data-generating process and two assignment profiles; not evidence for all assignment designs.",
       "The jackknife t interval is an approximation, not an exact finite-sample interval.",
-      "Successful-run coverage is reported with failure counts; failures are not silently dropped."
+      "Bias and RMSE use every successful point estimate. Coverage uses only valid intervals; estimation failures and degenerate inference are counted separately."
     ]
   },
   "results": {
     "balanced/cluster_average/unadjusted": {
-      "successful": 200,
-      "failures": 0,
+      "successful_estimates": 200,
+      "estimation_failures": 0,
+      "inference_successful": 200,
+      "inference_failures": 0,
       "bias": 0.004126741609077857,
       "rmse": 1.0742268345928099,
       "coverage": 0.975,
@@ -33,8 +35,10 @@
       "mean_interval_width": 4.738775539071722
     },
     "balanced/cluster_average/model_robust": {
-      "successful": 200,
-      "failures": 0,
+      "successful_estimates": 200,
+      "estimation_failures": 0,
+      "inference_successful": 200,
+      "inference_failures": 0,
       "bias": 0.03786451589080043,
       "rmse": 0.7046791198262627,
       "coverage": 0.99,
@@ -45,8 +49,10 @@
       "mean_interval_width": 3.5554264983434596
     },
     "balanced/individual_average/unadjusted": {
-      "successful": 200,
-      "failures": 0,
+      "successful_estimates": 200,
+      "estimation_failures": 0,
+      "inference_successful": 200,
+      "inference_failures": 0,
       "bias": -0.04260909804914343,
       "rmse": 1.460120040072541,
       "coverage": 0.96,
@@ -57,8 +63,10 @@
       "mean_interval_width": 6.191950786531147
     },
     "balanced/individual_average/model_robust": {
-      "successful": 200,
-      "failures": 0,
+      "successful_estimates": 200,
+      "estimation_failures": 0,
+      "inference_successful": 200,
+      "inference_failures": 0,
       "bias": -0.01361723536840592,
       "rmse": 0.8619788629648011,
       "coverage": 0.965,
@@ -69,8 +77,10 @@
       "mean_interval_width": 4.032605443857374
     },
     "baseline_linked/cluster_average/unadjusted": {
-      "successful": 200,
-      "failures": 0,
+      "successful_estimates": 200,
+      "estimation_failures": 0,
+      "inference_successful": 200,
+      "inference_failures": 0,
       "bias": 1.8935633378850594,
       "rmse": 2.2409874836825456,
       "coverage": 0.64,
@@ -81,8 +91,10 @@
       "mean_interval_width": 4.722183408641012
     },
     "baseline_linked/cluster_average/model_robust": {
-      "successful": 200,
-      "failures": 0,
+      "successful_estimates": 200,
+      "estimation_failures": 0,
+      "inference_successful": 200,
+      "inference_failures": 0,
       "bias": -0.13988225100208276,
       "rmse": 1.01128484500382,
       "coverage": 0.98,
@@ -93,8 +105,10 @@
       "mean_interval_width": 4.111207690178061
     },
     "baseline_linked/individual_average/unadjusted": {
-      "successful": 200,
-      "failures": 0,
+      "successful_estimates": 200,
+      "estimation_failures": 0,
+      "inference_successful": 200,
+      "inference_failures": 0,
       "bias": 1.9352148569993615,
       "rmse": 2.4674912477584647,
       "coverage": 0.675,
@@ -105,8 +119,10 @@
       "mean_interval_width": 5.936456841704399
     },
     "baseline_linked/individual_average/model_robust": {
-      "successful": 200,
-      "failures": 0,
+      "successful_estimates": 200,
+      "estimation_failures": 0,
+      "inference_successful": 200,
+      "inference_failures": 0,
       "bias": -0.15748877964940028,
       "rmse": 1.1658541545662522,
       "coverage": 0.95,

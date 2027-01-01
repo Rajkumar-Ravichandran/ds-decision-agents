@@ -20,11 +20,11 @@ class ClusterStandardizationResult:
     estimate: float
     treated_mean: float
     control_mean: float
-    standard_error: float
-    confidence_lower: float
-    confidence_upper: float
+    standard_error: float | None
+    confidence_lower: float | None
+    confidence_upper: float | None
     confidence_level: float
-    p_value: float
+    p_value: float | None
     clusters: int
     treated_clusters: int
     control_clusters: int
@@ -38,9 +38,18 @@ class ClusterStandardizationResult:
     estimand: ClusterEstimand
     cluster_weight_source: str
     method: str
+    inference_status: Literal["available", "degenerate_jackknife"]
 
-    def to_dict(self) -> dict[str, str | float | int]:
+    def to_dict(self) -> dict[str, str | float | int | None]:
         return asdict(self)
+
+
+def _jackknife_variation_is_numerically_zero(
+    estimate: float, deletion_estimates: np.ndarray
+) -> bool:
+    scale = max(abs(estimate), float(np.max(np.abs(deletion_estimates))))
+    tolerance = 64 * np.finfo(float).eps * scale
+    return float(np.ptp(deletion_estimates)) <= tolerance
 
 
 def cluster_standardized_mean_difference(
@@ -291,26 +300,36 @@ def cluster_standardized_mean_difference(
     )
     degrees_of_freedom = n_clusters - 1
     critical_value = float(student_t.ppf((1 + confidence_level) / 2, degrees_of_freedom))
-    confidence_lower = point_estimate - critical_value * standard_error
-    confidence_upper = point_estimate + critical_value * standard_error
-    if standard_error == 0:
-        p_value = 1.0 if point_estimate == 0 else 0.0
+    if _jackknife_variation_is_numerically_zero(point_estimate, deletion_estimates):
+        # The delete-one-cluster replicates contain no variation from which to
+        # estimate uncertainty. Returning a zero-width interval or p=0 would
+        # convert a degenerate jackknife into false evidence.
+        reported_standard_error = None
+        confidence_lower = None
+        confidence_upper = None
+        p_value = None
+        inference_status: Literal["available", "degenerate_jackknife"] = "degenerate_jackknife"
     else:
+        reported_standard_error = standard_error
+        confidence_lower = point_estimate - critical_value * standard_error
+        confidence_upper = point_estimate + critical_value * standard_error
         p_value = float(
             2 * student_t.sf(abs(point_estimate / standard_error), degrees_of_freedom)
         )
-    if not np.isfinite(
-        [standard_error, critical_value, confidence_lower, confidence_upper, p_value]
-    ).all():
+        inference_status = "available"
+    inference_values = [standard_error, critical_value]
+    if confidence_lower is not None and confidence_upper is not None and p_value is not None:
+        inference_values.extend([confidence_lower, confidence_upper, p_value])
+    if not np.isfinite(inference_values).all():
         raise ValueError("jackknife inference must produce finite values")
 
     return ClusterStandardizationResult(
         estimate=point_estimate,
         treated_mean=treated_mean,
         control_mean=control_mean,
-        standard_error=standard_error,
-        confidence_lower=float(confidence_lower),
-        confidence_upper=float(confidence_upper),
+        standard_error=reported_standard_error,
+        confidence_lower=None if confidence_lower is None else float(confidence_lower),
+        confidence_upper=None if confidence_upper is None else float(confidence_upper),
         confidence_level=confidence_level,
         p_value=p_value,
         clusters=n_clusters,
@@ -326,4 +345,5 @@ def cluster_standardized_mean_difference(
         estimand=estimand,
         cluster_weight_source=cluster_weight_source,
         method="cluster-mean OLS standardization with delete-one-cluster jackknife",
+        inference_status=inference_status,
     )

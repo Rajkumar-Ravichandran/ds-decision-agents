@@ -3,8 +3,10 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from dsal.causal.estimators import (
+    PolicyValueResult,
     _clustered_policy_folds,
     cross_fitted_policy_value,
     cross_fitted_policy_value_by_group,
@@ -145,9 +147,12 @@ def test_grouped_policy_value_recovers_group_specific_policy_lifts() -> None:
     assert [item.n for item in result.groups] == [2500, 2500]
     assert groups["A"].result.improvement_vs_treat_none.estimate == pytest.approx(1.0, abs=0.2)
     assert groups["B"].result.improvement_vs_treat_none.estimate == pytest.approx(2.5, abs=0.25)
-    assert result.overall.to_dict() == cross_fitted_policy_value(
-        data, "treatment", "outcome", ["x"], "policy", folds=5, seed=19
-    ).to_dict()
+    assert (
+        result.overall.to_dict()
+        == cross_fitted_policy_value(
+            data, "treatment", "outcome", ["x"], "policy", folds=5, seed=19
+        ).to_dict()
+    )
     assert "not adjusted for multiple comparisons" in result.to_dict()["inference_note"]
     json.dumps(result.to_dict(), allow_nan=False)
 
@@ -187,12 +192,10 @@ def test_grouped_policy_value_keeps_clusters_inside_each_group() -> None:
     )
 
     assert len(result.groups) == 2
-    assert {
-        group.result.policy.diagnostics["n_clusters"] for group in result.groups
-    } == {100}
-    assert {
-        group.result.policy.diagnostics["standard_error_type"] for group in result.groups
-    } == {"cluster-robust CR1"}
+    assert {group.result.policy.diagnostics["n_clusters"] for group in result.groups} == {100}
+    assert {group.result.policy.diagnostics["standard_error_type"] for group in result.groups} == {
+        "cluster-robust CR1"
+    }
 
 
 def test_grouped_policy_value_serializes_datetime_group_values() -> None:
@@ -207,6 +210,97 @@ def test_grouped_policy_value_serializes_datetime_group_values() -> None:
 
     assert result.to_dict()["groups"][0]["group_value"] == "2026-01-01T00:00:00"
     json.dumps(result.to_dict(), allow_nan=False)
+
+
+def test_grouped_policy_value_bonferroni_covers_all_reported_group_estimates() -> None:
+    data = make_policy_data(2000)
+    data["group"] = np.where(np.arange(len(data)) % 2 == 0, "A", "B")
+    pointwise = cross_fitted_policy_value_by_group(
+        data, "treatment", "outcome", ["x"], "policy", "group", folds=2, seed=17
+    )
+    adjusted = cross_fitted_policy_value_by_group(
+        data,
+        "treatment",
+        "outcome",
+        ["x"],
+        "policy",
+        "group",
+        folds=2,
+        seed=17,
+        familywise_alpha=0.05,
+    )
+
+    assert adjusted.family_size == 10
+    assert adjusted.to_dict()["interval_adjustment"] == "Bonferroni"
+    assert adjusted.to_dict()["familywise_alpha"] == 0.05
+    for default_group, adjusted_group in zip(pointwise.groups, adjusted.groups, strict=True):
+        for field in PolicyValueResult.__dataclass_fields__:
+            default_estimate = getattr(default_group.result, field)
+            adjusted_estimate = getattr(adjusted_group.result, field)
+            assert adjusted_estimate.estimate == default_estimate.estimate
+            assert adjusted_estimate.se == default_estimate.se
+            assert adjusted_estimate.ci_low <= default_estimate.ci_low
+            assert adjusted_estimate.ci_high >= default_estimate.ci_high
+    assert adjusted.overall.to_dict() == pointwise.overall.to_dict()
+    json.dumps(adjusted.to_dict(), allow_nan=False)
+
+
+def test_grouped_policy_value_bonferroni_uses_cluster_t_reference() -> None:
+    data = make_policy_data(2000)
+    data["cluster"] = np.arange(len(data))
+    data["group"] = np.where(np.arange(len(data)) % 2 == 0, "A", "B")
+    result = cross_fitted_policy_value_by_group(
+        data,
+        "treatment",
+        "outcome",
+        ["x"],
+        "policy",
+        "group",
+        folds=2,
+        seed=17,
+        cluster="cluster",
+        familywise_alpha=0.05,
+    )
+
+    estimate = result.groups[0].result.policy
+    expected_critical = stats.t.ppf(1 - 0.05 / (2 * result.family_size), df=999)
+    assert estimate.ci_high - estimate.estimate == pytest.approx(expected_critical * estimate.se)
+
+
+def test_grouped_policy_value_rejects_alpha_that_produces_infinite_critical_value() -> None:
+    data = make_policy_data(200)
+    data["group"] = np.where(np.arange(len(data)) % 2 == 0, "A", "B")
+
+    with pytest.raises(ValueError, match="too small for a finite interval adjustment"):
+        cross_fitted_policy_value_by_group(
+            data,
+            "treatment",
+            "outcome",
+            ["x"],
+            "policy",
+            "group",
+            folds=2,
+            familywise_alpha=5e-324,
+        )
+
+
+@pytest.mark.parametrize(
+    "alpha",
+    [True, 0, 1, np.nan, np.inf, 10**10000],
+    ids=["bool", "zero", "one", "nan", "inf", "huge"],
+)
+def test_grouped_policy_value_rejects_invalid_familywise_alpha(alpha: object) -> None:
+    with pytest.raises(ValueError, match="familywise_alpha"):
+        cross_fitted_policy_value_by_group(
+            make_policy_data(200),
+            "treatment",
+            "outcome",
+            ["x"],
+            "policy",
+            "group",
+            folds=2,
+            familywise_alpha=alpha,
+        )
 
 
 @pytest.mark.parametrize(

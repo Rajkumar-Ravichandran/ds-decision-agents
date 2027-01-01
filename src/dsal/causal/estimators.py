@@ -7,6 +7,7 @@ evaluator's. Intervals are normal-approximation 95% intervals.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -152,17 +153,30 @@ class GroupedPolicyValueResult:
     group_column: str
     overall: PolicyValueResult
     groups: list[GroupPolicyValue]
+    familywise_alpha: float | None = None
+    family_size: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "group_column": self.group_column,
             "overall": self.overall.to_dict(),
             "groups": [group.to_dict() for group in self.groups],
-            "inference_note": (
+        }
+        if self.familywise_alpha is None:
+            result["inference_note"] = (
                 "Group intervals are pointwise 95% intervals. They are not adjusted for "
                 "multiple comparisons and do not establish fairness or causal identification."
-            ),
-        }
+            )
+        else:
+            result["interval_adjustment"] = "Bonferroni"
+            result["familywise_alpha"] = self.familywise_alpha
+            result["family_size"] = self.family_size
+            result["inference_note"] = (
+                "Bonferroni intervals cover all five reported estimates in every group as one "
+                "family under the stated interval approximations. This does not establish "
+                "fairness or causal identification."
+            )
+        return result
 
 
 def _clustered_policy_folds(
@@ -905,17 +919,30 @@ def cross_fitted_policy_value_by_group(
     seed: int = 0,
     clip: float = 0.01,
     cluster: str | None = None,
+    familywise_alpha: float | None = None,
 ) -> GroupedPolicyValueResult:
     """Evaluate one frozen binary policy overall and within each observed group.
 
     The overall result uses the full evaluation sample. Each group result fits its own
     cross-fitted nuisance models within that group. This estimates group-conditional policy
     values; it does not estimate treatment-effect heterogeneity or establish fairness. All
-    observed groups must support the requested folds. Group intervals are pointwise and are not
-    adjusted for multiple comparisons.
+    observed groups must support the requested folds. By default, group intervals are pointwise.
+    Set ``familywise_alpha`` to a value in (0, 1) to apply a Bonferroni adjustment across all
+    five reported estimates for every group. Overall intervals remain pointwise.
     """
     if not isinstance(group_column, str) or not group_column.strip():
         raise ValueError("group_column must name a non-empty grouping column")
+    if familywise_alpha is not None:
+        if isinstance(familywise_alpha, bool) or not isinstance(
+            familywise_alpha, (int, float, np.number)
+        ):
+            raise ValueError("familywise_alpha must be a finite number in (0, 1)")
+        try:
+            familywise_alpha = float(familywise_alpha)
+        except OverflowError:
+            raise ValueError("familywise_alpha must be a finite number in (0, 1)") from None
+        if not math.isfinite(familywise_alpha) or not 0 < familywise_alpha < 1:
+            raise ValueError("familywise_alpha must be a finite number in (0, 1)")
     if group_column not in df.columns:
         raise KeyError(f"Unknown group column: {group_column}")
     if list(df.columns).count(group_column) != 1:
@@ -949,6 +976,12 @@ def cross_fitted_policy_value_by_group(
         cluster=cluster,
     )
     groups: list[GroupPolicyValue] = []
+    family_size = len(group_values) * len(PolicyValueResult.__dataclass_fields__)
+    adjusted_alpha = familywise_alpha / family_size if familywise_alpha is not None else None
+    if adjusted_alpha is not None and (
+        adjusted_alpha <= 0 or not math.isfinite(float(stats.norm.ppf(1 - adjusted_alpha / 2)))
+    ):
+        raise ValueError("familywise_alpha is too small for a finite interval adjustment")
     for code, value in enumerate(group_values):
         positions = np.flatnonzero(group_codes == code)
         try:
@@ -965,9 +998,34 @@ def cross_fitted_policy_value_by_group(
             )
         except (KeyError, RuntimeError, ValueError) as exc:
             raise ValueError(f"Group {value!r} cannot be evaluated: {exc}") from exc
+        if adjusted_alpha is not None:
+            estimates = (
+                result.policy,
+                result.treat_all,
+                result.treat_none,
+                result.improvement_vs_treat_all,
+                result.improvement_vs_treat_none,
+            )
+            n_clusters = result.policy.diagnostics["n_clusters"]
+            critical = (
+                stats.t.ppf(1 - adjusted_alpha / 2, df=n_clusters - 1)
+                if n_clusters is not None
+                else stats.norm.ppf(1 - adjusted_alpha / 2)
+            )
+            if not math.isfinite(float(critical)):
+                raise ValueError("familywise_alpha is too small for a finite interval adjustment")
+            for estimate in estimates:
+                estimate.ci_low = estimate.estimate - critical * estimate.se
+                estimate.ci_high = estimate.estimate + critical * estimate.se
         groups.append(GroupPolicyValue(value, len(positions), result))
 
-    return GroupedPolicyValueResult(group_column, overall, groups)
+    return GroupedPolicyValueResult(
+        group_column,
+        overall,
+        groups,
+        familywise_alpha=familywise_alpha,
+        family_size=family_size if familywise_alpha is not None else None,
+    )
 
 
 def _panel_design(

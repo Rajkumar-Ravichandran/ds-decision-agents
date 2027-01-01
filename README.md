@@ -583,9 +583,10 @@ number of independent clusters is small.
 To check the same frozen rule within each observed segment, use
 `cross_fitted_policy_value_by_group`. It reports the overall estimate and separate estimates
 with nuisance models fit within each group. All observed groups must support the requested folds.
-The group intervals are pointwise 95% intervals without a multiple-comparison adjustment. They
-describe policy value within each group. They do not establish fairness or prove treatment-effect
-heterogeneity. See the [grouped policy evaluation guide](docs/grouped-policy-value.md).
+The default group intervals are pointwise 95% intervals. An optional Bonferroni adjustment can
+cover all five reported estimates across all groups as one family. These intervals describe policy
+value within each group. They do not establish fairness or prove treatment-effect heterogeneity.
+See the [grouped policy evaluation guide](docs/grouped-policy-value.md).
 
 Run the deterministic synthetic example with `python examples/grouped_policy_value_demo.py`. It
 prints JSON with two regions that have different known treatment effects.
@@ -603,6 +604,7 @@ evaluation = cross_fitted_policy_value_by_group(
     folds=5,
     seed=20261221,
     cluster="site_id",
+    familywise_alpha=0.05,
 )
 print(evaluation.to_dict()["groups"])
 ~~~

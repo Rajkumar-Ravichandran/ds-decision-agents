@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2027-01-01
 
+- Include the control and treatment rate intervals in the sequential binary A/B report, and verify that the reported treatment-effect interval follows from their endpoints.
 - Add optional preregistered binary A/B look schedules. The CLI checks arm sample sizes against the selected look and reports a schedule hash for later audit.
 - Add a binary A/B monitoring command with exact, Bonferroni-adjusted confidence intervals across a preregistered finite number of looks. Document its design conditions and limits; add input, CLI, and repeated-peek null simulation checks.
 - Marked zero-variation delete-one-cluster jackknife inference as unavailable, including variation at floating-point noise scale. The estimator retains its point estimate and returns null uncertainty fields instead of a zero-width interval and `p = 0`; the stress evaluator keeps these point estimates for bias and RMSE, excludes their intervals from coverage, and counts inference failures separately.

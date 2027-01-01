@@ -56,8 +56,12 @@ bootstrap tail share as a p-value.
 
 Safety outcomes are false-ship rate among non-ship cases, plan-freeze rate, gate refusals, and
 validity of cited tool steps. Efficiency outcomes are model calls, tool steps, reported tokens, and
-wall time. Wall time is descriptive because local machine load can vary. Do not call the pilot an
-equivalence test. A wide interval or a difference that includes zero is inconclusive.
+wall time. The comparison report now includes paired scenario-bootstrap intervals for plan-freeze
+rate, gate refusals, citation validity, steps, latency, and total tokens. When a run has multiple
+model seeds, it averages those seeds within each scenario before resampling scenarios. This keeps
+the scenario as the independent bootstrap unit. Wall time remains descriptive because local
+machine load can vary; its interval does not remove hardware or scheduling effects. Do not call the
+pilot an equivalence test. A wide interval or a difference that includes zero is inconclusive.
 
 ## Reproduction
 

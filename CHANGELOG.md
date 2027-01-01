@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2027-01-01
 
+- Add paired scenario-bootstrap intervals for prompt-ablation safety and efficiency outcomes. Average repeated model seeds within each scenario before resampling, and document latency limits.
 - Add local seal and verify commands for completed evaluation runs. The manifest records hashes
   and byte sizes for standard artifacts without copying their contents.
 - Include the control and treatment rate intervals in the sequential binary A/B report, and verify that the reported treatment-effect interval follows from their endpoints.

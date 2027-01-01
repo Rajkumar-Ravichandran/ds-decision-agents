@@ -740,9 +740,15 @@ def planned_look_bernoulli_difference(
     tail = arm_alpha / 2
 
     def clopper_pearson(successes: int, n: int) -> tuple[float, float]:
-        lower = 0.0 if successes == 0 else float(stats.beta.ppf(tail, successes, n - successes + 1))
-        upper = 1.0 if successes == n else float(
-            stats.beta.ppf(1 - tail, successes + 1, n - successes)
+        lower = (
+            0.0
+            if successes == 0
+            else float(stats.beta.ppf(tail, successes, n - successes + 1))
+        )
+        upper = (
+            1.0
+            if successes == n
+            else float(stats.beta.ppf(1 - tail, successes + 1, n - successes))
         )
         return lower, upper
 
@@ -760,6 +766,14 @@ def planned_look_bernoulli_difference(
         "treatment_n": int(treatment_n),
         "treatment_successes": int(treatment_successes),
         "treatment_rate": treatment_successes / treatment_n,
+        "control_rate_interval": {
+            "lower": control_lower,
+            "upper": control_upper,
+        },
+        "treatment_rate_interval": {
+            "lower": treatment_lower,
+            "upper": treatment_upper,
+        },
         "estimate": estimate,
         "confidence_level": 1 - alpha,
         "lower_bound": lower,

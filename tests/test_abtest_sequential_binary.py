@@ -16,6 +16,16 @@ def test_planned_look_interval_is_bounded_and_reports_scope() -> None:
 
     assert result["estimate"] == pytest.approx(0.2)
     assert -1 <= result["lower_bound"] < result["estimate"] < result["upper_bound"] <= 1
+    assert 0 <= result["control_rate_interval"]["lower"] < 0.2
+    assert 0.2 < result["control_rate_interval"]["upper"] <= 1
+    assert 0 <= result["treatment_rate_interval"]["lower"] < 0.4
+    assert 0.4 < result["treatment_rate_interval"]["upper"] <= 1
+    assert result["lower_bound"] == pytest.approx(
+        result["treatment_rate_interval"]["lower"] - result["control_rate_interval"]["upper"]
+    )
+    assert result["upper_bound"] == pytest.approx(
+        result["treatment_rate_interval"]["upper"] - result["control_rate_interval"]["lower"]
+    )
     assert result["direction"] == "positive"
     assert result["alpha_per_arm_per_look"] == pytest.approx(0.005)
     assert result["confidence_level"] == pytest.approx(0.95)
@@ -121,6 +131,10 @@ def test_sequential_binary_cli_prints_auditable_json() -> None:
     assert report["look_number"] == 3
     assert report["planned_looks"] == 5
     assert report["direction"] == "positive"
+    assert report["control_rate_interval"]["lower"] <= report["control_rate"]
+    assert report["control_rate"] <= report["control_rate_interval"]["upper"]
+    assert report["treatment_rate_interval"]["lower"] <= report["treatment_rate"]
+    assert report["treatment_rate"] <= report["treatment_rate_interval"]["upper"]
 
 
 def test_schedule_loader_hashes_and_validates_versioned_schedule(tmp_path) -> None:

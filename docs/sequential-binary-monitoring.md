@@ -28,9 +28,12 @@ SHA-256 hash. Save the schedule before data review and retain
 the hash with the experiment record. The hash does not prove when the schedule was created or
 prevent a user from replacing the file.
 
-The result gives the estimated treatment-minus-control success-rate difference and an interval.
-It does not return a conventional p-value or a ship decision. Zero outside the interval means the
-specified difference is separated from zero at this look under the stated coverage scope.
+The result gives each arm's success-rate interval and the estimated treatment-minus-control
+difference interval. The difference bounds are the treatment lower bound minus the control upper
+bound, and the treatment upper bound minus the control lower bound. This makes the reported
+subtraction auditable. It does not return a conventional p-value or a ship decision. Zero outside
+the difference interval means the specified difference is separated from zero at this look under
+the stated coverage scope.
 For the example above, the estimate is `0.20`, and the interval is about `[0.091, 0.305]`.
 
 ## Coverage method

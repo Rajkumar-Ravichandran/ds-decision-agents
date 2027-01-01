@@ -95,6 +95,58 @@ def test_comparison_uses_paired_scenario_bootstrap_and_safety_rates(tmp_path):
     assert "does not test shell access" in report["limits"][1]
 
 
+def test_comparison_reports_paired_scenario_intervals_for_safety_and_efficiency(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    guided_rows = _rows()
+    unprescribed_rows = _rows()
+    unprescribed_rows[0]["n_steps"] = 10
+    unprescribed_rows[1]["n_steps"] = 4
+    unprescribed_rows[0]["latency_s"] = 6.0
+    unprescribed_rows[1]["latency_s"] = 8.0
+    unprescribed_rows[0]["prompt_tokens"] = 120
+    unprescribed_rows[1]["completion_tokens"] = 60
+    _make_run(guided, "guided", guided_rows)
+    _make_run(unprescribed, "unprescribed", unprescribed_rows)
+
+    report = compare_run_directories(guided, unprescribed)
+
+    paired = report["safety_and_efficiency"]["paired_difference_unprescribed_minus_guided"]
+    assert paired["bootstrap_unit"] == "scenario; model seeds averaged within each scenario"
+    assert paired["mean_steps"]["diff"] == -1.0
+    assert paired["mean_latency_s"]["diff"] == 1.5
+    assert paired["mean_total_tokens"]["diff"] == 20.0
+    assert set(paired["mean_total_tokens"]) == {"diff", "lo", "hi"}
+
+
+def test_efficiency_bootstrap_averages_model_seeds_within_scenario(tmp_path):
+    guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
+    guided_rows = _rows()
+    unprescribed_rows = _rows()
+    guided_second_seed = _rows()
+    unprescribed_second_seed = _rows()
+    for rows in (guided_second_seed, unprescribed_second_seed):
+        for row in rows:
+            row["seed"] = 1
+    guided_rows[0]["n_steps"], guided_second_seed[0]["n_steps"] = 1, 3
+    unprescribed_rows[0]["n_steps"], unprescribed_second_seed[0]["n_steps"] = 5, 9
+    guided_rows[1]["n_steps"], guided_second_seed[1]["n_steps"] = 5, 7
+    unprescribed_rows[1]["n_steps"], unprescribed_second_seed[1]["n_steps"] = 3, 5
+    _make_run(guided, "guided", guided_rows + guided_second_seed, seeds=[0, 1])
+    _make_run(
+        unprescribed,
+        "unprescribed",
+        unprescribed_rows + unprescribed_second_seed,
+        seeds=[0, 1],
+    )
+
+    report = compare_run_directories(guided, unprescribed)
+
+    difference = report["safety_and_efficiency"]["paired_difference_unprescribed_minus_guided"]
+    assert difference["mean_steps"]["diff"] == 1.5
+    assert difference["mean_steps"]["lo"] <= -2.0
+    assert difference["mean_steps"]["hi"] >= 5.0
+
+
 def test_comparison_pairs_multiple_model_seeds_within_each_scenario(tmp_path):
     guided, unprescribed = tmp_path / "guided", tmp_path / "unprescribed"
     guided_rows = _rows(correct_stop=False) + _rows(correct_stop=True)

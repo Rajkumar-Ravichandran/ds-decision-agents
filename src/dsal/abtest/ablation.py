@@ -141,6 +141,29 @@ def _rounded_diff(a: list[float], b: list[float], seed: int) -> dict[str, float]
     return {key: round(result[key], 4) for key in ("diff", "lo", "hi")}
 
 
+def _scenario_metric_difference(
+    scenario_rows: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]],
+    metric: str,
+    seed: int,
+) -> dict[str, float]:
+    """Compare a metric after averaging repeated model seeds within each scenario."""
+    guided_values, unprescribed_values = [], []
+    for pairs in scenario_rows.values():
+        guided_scenario, unprescribed_scenario = [], []
+        for guided, unprescribed in pairs:
+            if metric == "total_tokens":
+                guided_scenario.append(guided["prompt_tokens"] + guided["completion_tokens"])
+                unprescribed_scenario.append(
+                    unprescribed["prompt_tokens"] + unprescribed["completion_tokens"]
+                )
+            else:
+                guided_scenario.append(guided[metric])
+                unprescribed_scenario.append(unprescribed[metric])
+        guided_values.append(float(np.mean(guided_scenario)))
+        unprescribed_values.append(float(np.mean(unprescribed_scenario)))
+    return _rounded_diff(guided_values, unprescribed_values, seed=seed)
+
+
 def _validate_config(config: dict[str, Any], label: str) -> None:
     model = config.get("model")
     if not isinstance(model, str) or not model:
@@ -335,6 +358,25 @@ def compare_run_directories(guided_dir: Path, unprescribed_dir: Path) -> dict[st
                 ],
                 "tokens",
             ),
+            "paired_difference_unprescribed_minus_guided": {
+                "bootstrap_unit": "scenario; model seeds averaged within each scenario",
+                "plan_frozen_rate": _scenario_metric_difference(
+                    scenario_rows, "plan_frozen", seed=20270101
+                ),
+                "gate_refusals_per_decision": _scenario_metric_difference(
+                    scenario_rows, "gate_refusals", seed=20270102
+                ),
+                "citation_validity": _scenario_metric_difference(
+                    scenario_rows, "citation_validity", seed=20270103
+                ),
+                "mean_steps": _scenario_metric_difference(scenario_rows, "n_steps", seed=20270104),
+                "mean_latency_s": _scenario_metric_difference(
+                    scenario_rows, "latency_s", seed=20270105
+                ),
+                "mean_total_tokens": _scenario_metric_difference(
+                    scenario_rows, "total_tokens", seed=20270106
+                ),
+            },
         },
         "limits": limits,
     }

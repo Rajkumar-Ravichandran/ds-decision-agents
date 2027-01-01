@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-01
+
+- Write memory calibration JSON reports atomically so an interrupted or failed report write does not replace a prior complete report with partial data. Add CLI coverage for write failure.
+
 This file records user-visible project changes by date.
 
 ## 2027-01-01

@@ -11,6 +11,7 @@ import typer
 from dotenv import load_dotenv
 from rich.console import Console
 
+from dsal.artifacts import atomic_write_text
 from dsal.run_paths import validate_run_name, validate_seeds
 
 load_dotenv()
@@ -129,7 +130,7 @@ def memory_calibration_cmd(
             if target.is_symlink():
                 raise ValueError("output path must not be a symlink")
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(rendered, encoding="utf-8")
+            atomic_write_text(target, rendered)
     except (OSError, UnicodeError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     if out:

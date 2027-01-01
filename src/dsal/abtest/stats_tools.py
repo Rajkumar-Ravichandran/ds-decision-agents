@@ -695,6 +695,85 @@ def two_proportion_ztest(
     }
 
 
+def planned_look_bernoulli_difference(
+    control_successes: int,
+    control_n: int,
+    treatment_successes: int,
+    treatment_n: int,
+    look_number: int,
+    planned_looks: int,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Return a Bonferroni-adjusted exact interval at one preregistered binary-outcome look.
+
+    The Clopper-Pearson intervals for both arm rates use alpha / (2 * planned_looks).
+    Bonferroni therefore gives at least 1-alpha simultaneous coverage for the treatment
+    risk difference across both arms and every one of the preregistered looks. The sample
+    sizes for each look must be fixed before outcomes are inspected. Stopping at a planned
+    look is allowed; adding looks or changing the schedule after seeing outcomes is not.
+    """
+    counts = {
+        "control_successes": control_successes,
+        "control_n": control_n,
+        "treatment_successes": treatment_successes,
+        "treatment_n": treatment_n,
+        "look_number": look_number,
+        "planned_looks": planned_looks,
+    }
+    for name, value in counts.items():
+        if isinstance(value, bool) or not isinstance(value, Integral):
+            raise ValueError(f"{name} must be an integer")
+    if control_n < 1 or treatment_n < 1:
+        raise ValueError("each arm must have at least one observation")
+    if not 0 <= control_successes <= control_n:
+        raise ValueError("control_successes must be between zero and control_n")
+    if not 0 <= treatment_successes <= treatment_n:
+        raise ValueError("treatment_successes must be between zero and treatment_n")
+    if planned_looks < 1:
+        raise ValueError("planned_looks must be at least one")
+    if not 1 <= look_number <= planned_looks:
+        raise ValueError("look_number must be between one and planned_looks")
+    if not _is_finite_real(alpha) or not 0 < alpha < 1:
+        raise ValueError("alpha must be a finite number between zero and one")
+
+    arm_alpha = alpha / (2 * planned_looks)
+    tail = arm_alpha / 2
+
+    def clopper_pearson(successes: int, n: int) -> tuple[float, float]:
+        lower = 0.0 if successes == 0 else float(stats.beta.ppf(tail, successes, n - successes + 1))
+        upper = 1.0 if successes == n else float(
+            stats.beta.ppf(1 - tail, successes + 1, n - successes)
+        )
+        return lower, upper
+
+    control_lower, control_upper = clopper_pearson(control_successes, control_n)
+    treatment_lower, treatment_upper = clopper_pearson(treatment_successes, treatment_n)
+    estimate = treatment_successes / treatment_n - control_successes / control_n
+    lower = treatment_lower - control_upper
+    upper = treatment_upper - control_lower
+    direction = "positive" if lower > 0 else "negative" if upper < 0 else "inconclusive"
+    return {
+        "estimand": "treatment-minus-control difference in Bernoulli success probability",
+        "control_n": int(control_n),
+        "control_successes": int(control_successes),
+        "control_rate": control_successes / control_n,
+        "treatment_n": int(treatment_n),
+        "treatment_successes": int(treatment_successes),
+        "treatment_rate": treatment_successes / treatment_n,
+        "estimate": estimate,
+        "confidence_level": 1 - alpha,
+        "lower_bound": lower,
+        "upper_bound": upper,
+        "look_number": int(look_number),
+        "planned_looks": int(planned_looks),
+        "alpha_per_arm_per_look": arm_alpha,
+        "zero_excluded": direction != "inconclusive",
+        "direction": direction,
+        "method": "Bonferroni-adjusted Clopper-Pearson arm intervals",
+        "coverage_scope": "both arm rates across all preregistered looks",
+    }
+
+
 def cuped(
     y_control: np.ndarray,
     x_control: np.ndarray,

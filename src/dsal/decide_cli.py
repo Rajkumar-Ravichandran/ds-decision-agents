@@ -172,6 +172,34 @@ def abtest(
     console.print_json(data=json.loads((run_dir / "summary.json").read_text()))
 
 
+@app.command("abtest-sequential-binary")
+def abtest_sequential_binary(
+    control_successes: int = typer.Option(..., min=0),
+    control_n: int = typer.Option(..., min=1),
+    treatment_successes: int = typer.Option(..., min=0),
+    treatment_n: int = typer.Option(..., min=1),
+    look_number: int = typer.Option(..., min=1),
+    planned_looks: int = typer.Option(..., min=1),
+    alpha: float = typer.Option(0.05, min=0.000001, max=0.999999),
+) -> None:
+    """Monitor one binary outcome at a preregistered look in a finite look schedule."""
+    from dsal.abtest.stats_tools import planned_look_bernoulli_difference
+
+    try:
+        result = planned_look_bernoulli_difference(
+            control_successes,
+            control_n,
+            treatment_successes,
+            treatment_n,
+            look_number,
+            planned_looks,
+            alpha,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    console.print_json(data=result)
+
+
 @app.command("abtest-plan")
 def abtest_plan_cmd(
     input_path: str = typer.Option(..., "--input", help="JSON experiment portfolio plan."),

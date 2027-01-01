@@ -8,6 +8,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 RUN_FILES = ("config.json", "events.jsonl", "results.jsonl", "summary.json")
+RUN_MANIFEST_FILE = "manifest.json"
 _SEED_ERROR = "seeds must be a non-empty iterable of unique non-negative integers"
 
 
@@ -57,7 +58,7 @@ def run_directory(root: str | Path, name: str) -> Path:
 
 def run_file(directory: str | Path, filename: str) -> Path:
     """Return a run artifact path after rejecting symlinks and path escapes."""
-    if filename not in RUN_FILES:
+    if filename not in (*RUN_FILES, RUN_MANIFEST_FILE):
         raise ValueError(f"unsupported run artifact: {filename!r}")
     base = Path(directory)
     target = base / filename

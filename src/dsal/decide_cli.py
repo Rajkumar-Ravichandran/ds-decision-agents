@@ -411,6 +411,32 @@ def report_cmd(
     console.print(text)
 
 
+@app.command("seal-run")
+def seal_run_cmd(run_dir: Path = typer.Option(..., help="Completed run directory.")) -> None:
+    """Write a local integrity manifest for a completed evaluation run."""
+    from dsal.run_integrity import seal_run
+
+    try:
+        result = seal_run(run_dir)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc), param_hint="--run-dir") from exc
+    console.print_json(data=result)
+
+
+@app.command("verify-run")
+def verify_run_cmd(run_dir: Path = typer.Option(..., help="Sealed run directory.")) -> None:
+    """Check standard run artifacts against their local integrity manifest."""
+    from dsal.run_integrity import verify_run
+
+    try:
+        result = verify_run(run_dir)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc), param_hint="--run-dir") from exc
+    console.print_json(data=result)
+    if result["status"] != "pass":
+        raise typer.Exit(code=1)
+
+
 @app.command("mlflow-log")
 def mlflow_log_cmd(
     runs: list[str] = typer.Argument(..., help="Completed run names to import."),

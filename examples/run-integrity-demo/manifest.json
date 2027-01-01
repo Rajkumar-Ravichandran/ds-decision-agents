@@ -1,0 +1,25 @@
+{
+  "artifacts": [
+    {
+      "name": "config.json",
+      "sha256": "e3a847231670b608eb11c9e660f611ba03b822b96d1836fb386c4ec9b612f7b4",
+      "size_bytes": 145
+    },
+    {
+      "name": "events.jsonl",
+      "sha256": "370319ca963bccd3464bdfb8c3cd61fb7bc0387cb0319d9b956adcd3bbe97f7b",
+      "size_bytes": 112
+    },
+    {
+      "name": "results.jsonl",
+      "sha256": "f8f41c5d110ec02582279bfd7b70e2a96565d7cf4b9bee546c9ba8004583120c",
+      "size_bytes": 76
+    },
+    {
+      "name": "summary.json",
+      "sha256": "36e1ee07153c926846f3a03134ada6058a1e760ca54472d27657ff06c0b850a9",
+      "size_bytes": 81
+    }
+  ],
+  "schema": "dsal.run-manifest/v1"
+}

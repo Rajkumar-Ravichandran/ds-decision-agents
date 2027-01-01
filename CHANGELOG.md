@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2026-12-31
 
+- Corrected the reproduced 200-scenario multi-cause RCA baseline to 72.0% exact match (95% CI 65.5-78.0) and 29/29 two-cause cases; the prior README values did not match the current deterministic run.
 - Require paired A/B prompt runs to carry the same valid source fingerprint, so comparisons cannot mix code revisions; document the rerun rule and add mismatch and malformed-provenance coverage.
 - Sync each evaluation result row, recover from a torn final JSONL row, and atomically replace config and summary files across A/B, RCA, and causal runners.
 - Count leave-one-cluster-out estimates of exactly zero as loss of effect direction when the full-sample estimate is nonzero; add positive, negative, and zero-effect regression cases.

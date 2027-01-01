@@ -11,6 +11,23 @@ decide abtest-sequential-binary \
   --look-number 3 --planned-looks 5 --alpha 0.05
 ```
 
+To check arm sample sizes against a saved schedule, use `--schedule` instead of setting the
+look count and alpha on the command line:
+
+```bash
+decide abtest-sequential-binary \
+  --control-successes 20 --control-n 80 \
+  --treatment-successes 28 --treatment-n 80 \
+  --look-number 2 --schedule examples/binary-look-schedule.json
+```
+
+The schedule uses `schema_version`, `alpha`, and an ordered `looks` list. Each look defines
+`control_n` and `treatment_n`. The command checks that the selected look and both sample sizes
+match the file; sample sizes must stay the same or increase across looks. It then reports its
+SHA-256 hash. Save the schedule before data review and retain
+the hash with the experiment record. The hash does not prove when the schedule was created or
+prevent a user from replacing the file.
+
 The result gives the estimated treatment-minus-control success-rate difference and an interval.
 It does not return a conventional p-value or a ship decision. Zero outside the interval means the
 specified difference is separated from zero at this look under the stated coverage scope.

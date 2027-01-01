@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "alpha": 0.05,
+  "looks": [
+    {"control_n": 40, "treatment_n": 40},
+    {"control_n": 80, "treatment_n": 80},
+    {"control_n": 160, "treatment_n": 160}
+  ]
+}

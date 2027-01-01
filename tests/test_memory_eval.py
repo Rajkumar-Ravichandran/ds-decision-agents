@@ -8,7 +8,7 @@ import math
 import pytest
 from typer.testing import CliRunner
 
-from dsal import memory_eval
+from dsal import decide_cli, memory_eval
 from dsal.decide_cli import app
 from dsal.memory_eval import evaluate_memory_file, evaluate_memory_predictions
 
@@ -191,6 +191,35 @@ def test_cli_writes_machine_readable_report(tmp_path):
     assert result.exit_code == 0, result.output
     report = json.loads(output.read_text(encoding="utf-8"))
     assert report["systems"]["memory-v1"]["n_beliefs"] == 1
+
+
+def test_cli_preserves_existing_report_when_atomic_write_fails(tmp_path, monkeypatch):
+    source = tmp_path / "predictions.jsonl"
+    output = tmp_path / "metrics.json"
+    original = '{"previous": true}\n'
+    source.write_text(json.dumps(_row("case")) + "\n", encoding="utf-8")
+    output.write_text(original, encoding="utf-8")
+
+    def fail_write(_target, _contents):
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(decide_cli, "atomic_write_text", fail_write)
+    result = CliRunner().invoke(
+        app,
+        [
+            "memory-calibration",
+            "--input",
+            str(source),
+            "--bootstrap-replicates",
+            "100",
+            "--out",
+            str(output),
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "simulated disk failure" in result.output
+    assert output.read_text(encoding="utf-8") == original
 
 
 @pytest.mark.parametrize(

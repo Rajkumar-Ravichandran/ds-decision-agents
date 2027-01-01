@@ -1,12 +1,10 @@
 # Changelog
 
-## 2027-01-01
-
-- Write memory calibration JSON reports atomically so an interrupted or failed report write does not replace a prior complete report with partial data. Add CLI coverage for write failure.
-
 This file records user-visible project changes by date.
 
 ## 2027-01-01
+
+- Write memory calibration JSON reports atomically so an interrupted or failed report write does not replace a prior complete report with partial data. Add CLI coverage for write failure.
 
 - Extend grouped overlap diagnostics with clipped inverse-probability weight variation and
   treated/control effective sample sizes. Keep raw propensity ranges visible and report

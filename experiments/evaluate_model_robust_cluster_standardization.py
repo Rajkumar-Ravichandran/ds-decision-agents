@@ -11,7 +11,10 @@ import numpy as np
 import pandas as pd
 from scipy.stats import t as student_t
 
-from dsal.causal.cluster_standardization import cluster_standardized_mean_difference
+from dsal.causal.cluster_standardization import (
+    _jackknife_variation_is_numerically_zero,
+    cluster_standardized_mean_difference,
+)
 
 
 def _wilson_interval(successes: int, total: int) -> tuple[float, float] | None:
@@ -41,7 +44,7 @@ def _jackknife_interval(
     outcome: np.ndarray,
     weights: np.ndarray,
     confidence_level: float = 0.95,
-) -> tuple[float, float, float]:
+) -> tuple[float, float | None, float | None]:
     estimates = np.array(
         [
             _raw_contrast(
@@ -56,7 +59,37 @@ def _jackknife_interval(
     se = float(np.sqrt((len(estimates) - 1) / len(estimates) * np.square(estimates - center).sum()))
     critical = float(student_t.ppf((1 + confidence_level) / 2, len(estimates) - 1))
     estimate = _raw_contrast(treatment, outcome, weights)
+    if _jackknife_variation_is_numerically_zero(estimate, estimates):
+        return estimate, None, None
     return estimate, estimate - critical * se, estimate + critical * se
+
+
+def _summarize(
+    records: dict[str, list[dict[str, float | bool | None]]],
+    estimation_failures: dict[str, int],
+    inference_failures: dict[str, int],
+) -> dict[str, dict[str, Any]]:
+    summary = {}
+    for name, rows in records.items():
+        errors = np.array([row["estimate"] - row["truth"] for row in rows], dtype=float)
+        interval_rows = [row for row in rows if row["covered"] is not None]
+        covered = sum(bool(row["covered"]) for row in interval_rows)
+        estimates = len(rows)
+        intervals = len(interval_rows)
+        summary[name] = {
+            "successful_estimates": estimates,
+            "estimation_failures": estimation_failures[name],
+            "inference_successful": intervals,
+            "inference_failures": inference_failures[name],
+            "bias": float(errors.mean()) if estimates else None,
+            "rmse": float(np.sqrt(np.mean(np.square(errors)))) if estimates else None,
+            "coverage": covered / intervals if intervals else None,
+            "coverage_wilson_95": _wilson_interval(covered, intervals),
+            "mean_interval_width": (
+                float(np.mean([row["width"] for row in interval_rows])) if intervals else None
+            ),
+        }
+    return summary
 
 
 def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict[str, Any]:
@@ -69,13 +102,14 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
         raise ValueError("seed must be a non-negative integer")
 
     profiles = ("balanced", "baseline_linked")
-    records: dict[str, list[dict[str, float | bool]]] = {
+    records: dict[str, list[dict[str, float | bool | None]]] = {
         f"{profile}/{estimand}/{method}": []
         for profile in profiles
         for estimand in ("cluster_average", "individual_average")
         for method in ("unadjusted", "model_robust")
     }
-    failures = {name: 0 for name in records}
+    estimation_failures = {name: 0 for name in records}
+    inference_failures = {name: 0 for name in records}
     for replicate in range(replicates):
         rng = np.random.default_rng([seed, replicate])
         baseline = rng.normal(size=clusters)
@@ -120,10 +154,17 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
                 try:
                     estimate, lower, upper = _jackknife_interval(treatment, observed_cluster_mean, weights)
                     records[key].append(
-                        {"estimate": estimate, "truth": truth, "covered": lower <= truth <= upper, "width": upper - lower}
+                        {
+                            "estimate": estimate,
+                            "truth": truth,
+                            "covered": None if lower is None or upper is None else lower <= truth <= upper,
+                            "width": None if lower is None or upper is None else upper - lower,
+                        }
                     )
+                    if lower is None or upper is None:
+                        inference_failures[key] += 1
                 except (ValueError, ZeroDivisionError):
-                    failures[key] += 1
+                    estimation_failures[key] += 1
 
                 key = f"{profile}/{estimand}/model_robust"
                 try:
@@ -137,31 +178,28 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
                         estimand=estimand,
                         cluster_weight=("target_size" if estimand == "individual_average" else None),
                     )
-                    records[key].append(
-                        {
-                            "estimate": result.estimate,
-                            "truth": truth,
-                            "covered": result.confidence_lower <= truth <= result.confidence_upper,
-                            "width": result.confidence_upper - result.confidence_lower,
-                        }
-                    )
+                    if (
+                        result.inference_status != "available"
+                        or result.confidence_lower is None
+                        or result.confidence_upper is None
+                    ):
+                        records[key].append(
+                            {"estimate": result.estimate, "truth": truth, "covered": None, "width": None}
+                        )
+                        inference_failures[key] += 1
+                    else:
+                        records[key].append(
+                            {
+                                "estimate": result.estimate,
+                                "truth": truth,
+                                "covered": result.confidence_lower <= truth <= result.confidence_upper,
+                                "width": result.confidence_upper - result.confidence_lower,
+                            }
+                        )
                 except (ValueError, ZeroDivisionError, np.linalg.LinAlgError):
-                    failures[key] += 1
+                    estimation_failures[key] += 1
 
-    summary = {}
-    for name, rows in records.items():
-        errors = np.array([row["estimate"] - row["truth"] for row in rows], dtype=float)
-        covered = sum(bool(row["covered"]) for row in rows)
-        total = len(rows)
-        summary[name] = {
-            "successful": total,
-            "failures": failures[name],
-            "bias": float(errors.mean()) if total else None,
-            "rmse": float(np.sqrt(np.mean(np.square(errors)))) if total else None,
-            "coverage": covered / total if total else None,
-            "coverage_wilson_95": _wilson_interval(covered, total),
-            "mean_interval_width": float(np.mean([row["width"] for row in rows])) if total else None,
-        }
+    summary = _summarize(records, estimation_failures, inference_failures)
     return {
         "protocol": {
             "seed": seed,
@@ -180,7 +218,7 @@ def run(replicates: int = 200, clusters: int = 40, seed: int = 20261231) -> dict
             "limits": [
                 "One synthetic data-generating process and two assignment profiles; not evidence for all assignment designs.",
                 "The jackknife t interval is an approximation, not an exact finite-sample interval.",
-                "Successful-run coverage is reported with failure counts; failures are not silently dropped.",
+                "Bias and RMSE use every successful point estimate. Coverage uses only valid intervals; estimation failures and degenerate inference are counted separately.",
             ],
         },
         "results": summary,
@@ -194,10 +232,10 @@ def markdown(result: dict[str, Any]) -> str:
         "",
         f"{protocol['replicates']} replicates; {protocol['clusters']} clusters per replicate; seed `{protocol['seed']}`.",
         "",
-        "The simulation links cluster size to a baseline variable and makes treatment effects vary with both baseline and size. It tests balanced assignment and a known probability that is higher for clusters with positive baseline. The working outcome model is additive and omits nonlinear and interaction terms. Both methods use delete-one-cluster jackknife t intervals. This is one controlled simulation, not broad validation.",
+        "The simulation links cluster size to a baseline variable and makes treatment effects vary with both baseline and size. It tests balanced assignment and a known probability that is higher for clusters with positive baseline. The working outcome model is additive and omits nonlinear and interaction terms. Both methods use delete-one-cluster jackknife t intervals. Point-estimate bias and RMSE include estimates with degenerate inference; coverage and interval width use valid intervals only. This is one controlled simulation, not broad validation.",
         "",
-        "| Assignment | Estimand | Method | Successful | Failures | Bias | RMSE | Coverage | Wilson 95% interval | Mean interval width |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Assignment | Estimand | Method | Estimates | Estimate failures | Valid intervals | Degenerate inference | Bias | RMSE | Coverage | Wilson 95% interval | Mean interval width |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name, values in result["results"].items():
         profile, estimand, method = name.split("/")
@@ -208,7 +246,7 @@ def markdown(result: dict[str, Any]) -> str:
         interval = values["coverage_wilson_95"]
         interval_text = "n/a" if interval is None else f"{interval[0]:.3f}–{interval[1]:.3f}"
         lines.append(
-            f"| {profile} | {estimand} | {method} | {values['successful']} | {values['failures']} | {fmt(values['bias'])} | {fmt(values['rmse'])} | {fmt(values['coverage'])} | {interval_text} | {fmt(values['mean_interval_width'])} |"
+            f"| {profile} | {estimand} | {method} | {values['successful_estimates']} | {values['estimation_failures']} | {values['inference_successful']} | {values['inference_failures']} | {fmt(values['bias'])} | {fmt(values['rmse'])} | {fmt(values['coverage'])} | {interval_text} | {fmt(values['mean_interval_width'])} |"
         )
     lines.extend(["", "## Protocol", ""])
     for key, value in protocol.items():

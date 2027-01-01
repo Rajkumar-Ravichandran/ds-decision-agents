@@ -146,6 +146,46 @@ def test_direction_instability_counts_zero_leave_one_out_effects(outcomes, expec
     assert result.leave_one_cluster_out_sign_reversal_count == expected_count
 
 
+def test_degenerate_jackknife_does_not_report_false_precision() -> None:
+    data = _rows([1, 1, 1, 0, 0, 0], [2.0, 2.0, 2.0, 0.0, 0.0, 0.0])
+
+    result = cluster_standardized_mean_difference(
+        data, "assigned", "outcome", "site", "probability"
+    )
+
+    assert result.estimate == pytest.approx(2.0)
+    assert result.inference_status == "degenerate_jackknife"
+    assert result.standard_error is None
+    assert result.confidence_lower is None
+    assert result.confidence_upper is None
+    assert result.p_value is None
+    assert result.to_dict()["confidence_lower"] is None
+
+
+def test_degenerate_jackknife_ignores_only_floating_point_noise() -> None:
+    treatment = np.array([1, 0, 1, 0, 1, 0, 1, 0])
+    baseline = np.array([-3, -2, -1, 0, 1, 2, 3, 4], dtype=float)
+    data = _rows(
+        treatment.tolist(),
+        (3 + 2 * treatment + 4 * baseline).tolist(),
+        covariate=baseline.tolist(),
+    )
+
+    result = cluster_standardized_mean_difference(
+        data,
+        "assigned",
+        "outcome",
+        "site",
+        "probability",
+        covariates=("baseline_x",),
+    )
+
+    assert result.estimate == pytest.approx(2.0)
+    assert result.inference_status == "degenerate_jackknife"
+    assert result.standard_error is None
+    assert result.p_value is None
+
+
 def test_covariate_adjusted_estimate_uses_observed_arm_residual_correction() -> None:
     treatment = np.array([1, 0, 1, 0, 0, 1], dtype=float)
     outcome = np.array([3.2, 4.1, 5.8, 8.0, 9.5, 7.4])
@@ -273,6 +313,7 @@ def test_large_target_weights_are_rescaled_without_overflow() -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
+        (lambda data: data.assign(site=np.where(data.index == 0, None, data["site"])), "must not be missing"),
         (lambda data: data.assign(assigned=np.where(data.index == 0, 0, data["assigned"])), "constant within each cluster"),
         (lambda data: data.assign(probability=np.where(data.index == 0, 0.6, data["probability"])), "constant within each cluster"),
         (lambda data: data.assign(probability=0.0), "strictly between 0 and 1"),

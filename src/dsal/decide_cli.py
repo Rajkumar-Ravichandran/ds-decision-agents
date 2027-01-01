@@ -179,13 +179,36 @@ def abtest_sequential_binary(
     treatment_successes: int = typer.Option(..., min=0),
     treatment_n: int = typer.Option(..., min=1),
     look_number: int = typer.Option(..., min=1),
-    planned_looks: int = typer.Option(..., min=1),
-    alpha: float = typer.Option(0.05, min=0.000001, max=0.999999),
+    planned_looks: int | None = typer.Option(None, min=1),
+    alpha: float | None = typer.Option(None, min=0.000001, max=0.999999),
+    schedule: str = typer.Option(
+        "", help="Optional JSON file with the preregistered look schedule."
+    ),
 ) -> None:
     """Monitor one binary outcome at a preregistered look in a finite look schedule."""
     from dsal.abtest.stats_tools import planned_look_bernoulli_difference
 
     try:
+        schedule_hash = None
+        if schedule:
+            from dsal.abtest.look_schedule import load_binary_look_schedule
+
+            planned = load_binary_look_schedule(Path(schedule).expanduser())
+            if not 1 <= look_number <= planned["planned_looks"]:
+                raise ValueError("look_number must identify a look in the supplied schedule")
+            expected = planned["looks"][look_number - 1]
+            if (control_n, treatment_n) != (expected["control_n"], expected["treatment_n"]):
+                raise ValueError("arm sample sizes do not match the supplied schedule at this look")
+            if planned_looks is not None and planned_looks != planned["planned_looks"]:
+                raise ValueError("planned_looks does not match the supplied schedule")
+            if alpha is not None and alpha != planned["alpha"]:
+                raise ValueError("alpha does not match the supplied schedule")
+            planned_looks = planned["planned_looks"]
+            alpha = planned["alpha"]
+            schedule_hash = planned["sha256"]
+        elif planned_looks is None:
+            raise ValueError("planned_looks is required when --schedule is not supplied")
+
         result = planned_look_bernoulli_difference(
             control_successes,
             control_n,
@@ -193,8 +216,11 @@ def abtest_sequential_binary(
             treatment_n,
             look_number,
             planned_looks,
-            alpha,
+            0.05 if alpha is None else alpha,
         )
+        if schedule_hash is not None:
+            result["schedule_sha256"] = schedule_hash
+            result["schedule_validation"] = "arm sample sizes match the selected preregistered look"
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     console.print_json(data=result)

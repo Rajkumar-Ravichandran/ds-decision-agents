@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
+from dsal.abtest.look_schedule import load_binary_look_schedule
 from dsal.abtest.stats_tools import planned_look_bernoulli_difference
 from dsal.decide_cli import app
 
@@ -56,8 +57,13 @@ def test_repeated_peeks_keep_null_rejection_rate_bounded() -> None:
         rejected = False
         for look, n in enumerate(planned_n, start=1):
             result = planned_look_bernoulli_difference(
-                int(control[:n].sum()), n, int(treatment[:n].sum()), n,
-                look, len(planned_n), alpha=0.05,
+                int(control[:n].sum()),
+                n,
+                int(treatment[:n].sum()),
+                n,
+                look,
+                len(planned_n),
+                alpha=0.05,
             )
             rejected = rejected or result["zero_excluded"]
         false_positives += rejected
@@ -76,8 +82,13 @@ def test_planned_look_method_detects_a_large_binary_effect() -> None:
         detected = False
         for look, n in enumerate(planned_n, start=1):
             result = planned_look_bernoulli_difference(
-                int(control[:n].sum()), n, int(treatment[:n].sum()), n,
-                look, len(planned_n), alpha=0.05,
+                int(control[:n].sum()),
+                n,
+                int(treatment[:n].sum()),
+                n,
+                look,
+                len(planned_n),
+                alpha=0.05,
             )
             detected = detected or result["zero_excluded"]
         detections += detected
@@ -90,12 +101,18 @@ def test_sequential_binary_cli_prints_auditable_json() -> None:
         app,
         [
             "abtest-sequential-binary",
-            "--control-successes", "200",
-            "--control-n", "1000",
-            "--treatment-successes", "400",
-            "--treatment-n", "1000",
-            "--look-number", "3",
-            "--planned-looks", "5",
+            "--control-successes",
+            "200",
+            "--control-n",
+            "1000",
+            "--treatment-successes",
+            "400",
+            "--treatment-n",
+            "1000",
+            "--look-number",
+            "3",
+            "--planned-looks",
+            "5",
         ],
     )
 
@@ -105,3 +122,99 @@ def test_sequential_binary_cli_prints_auditable_json() -> None:
     assert report["planned_looks"] == 5
     assert report["direction"] == "positive"
 
+
+def test_schedule_loader_hashes_and_validates_versioned_schedule(tmp_path) -> None:
+    path = tmp_path / "schedule.json"
+    path.write_text(
+        '{"schema_version":1,"alpha":0.05,"looks":[{"control_n":20,"treatment_n":25}]}',
+        encoding="utf-8",
+    )
+
+    schedule = load_binary_look_schedule(path)
+
+    assert schedule["planned_looks"] == 1
+    assert schedule["looks"][0] == {"control_n": 20, "treatment_n": 25}
+    assert len(schedule["sha256"]) == 64
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ('{"schema_version":1,"schema_version":1,"alpha":0.05,"looks":[]}', "duplicate JSON key"),
+        (
+            '{"schema_version":1.0,"alpha":0.05,"looks":[{"control_n":1,"treatment_n":1}]}',
+            "schema_version",
+        ),
+        (
+            '{"schema_version":1,"alpha":0.05,"looks":[{"control_n":0,"treatment_n":3}]}',
+            "control_n",
+        ),
+        ('{"schema_version":1,"alpha":1,"looks":[{"control_n":1,"treatment_n":1}]}', "alpha"),
+        (
+            '{"schema_version":1,"alpha":0.05,"looks":['
+            '{"control_n":2,"treatment_n":2},{"control_n":1,"treatment_n":3}]}',
+            "cannot decrease",
+        ),
+    ],
+)
+def test_schedule_loader_rejects_invalid_json_contract(tmp_path, body: str, message: str) -> None:
+    path = tmp_path / "invalid.json"
+    path.write_text(body, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        load_binary_look_schedule(path)
+
+
+def test_cli_schedule_checks_sample_sizes_and_reports_hash(tmp_path) -> None:
+    schedule = tmp_path / "schedule.json"
+    schedule.write_text(
+        '{"schema_version":1,"alpha":0.05,'
+        '"looks":[{"control_n":10,"treatment_n":12},'
+        '{"control_n":20,"treatment_n":24}]}',
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(
+        app,
+        [
+            "abtest-sequential-binary",
+            "--control-successes",
+            "3",
+            "--control-n",
+            "10",
+            "--treatment-successes",
+            "5",
+            "--treatment-n",
+            "12",
+            "--look-number",
+            "1",
+            "--schedule",
+            str(schedule),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["planned_looks"] == 2
+    assert report["schedule_validation"] == "arm sample sizes match the selected preregistered look"
+    assert len(report["schedule_sha256"]) == 64
+
+    mismatch = CliRunner().invoke(
+        app,
+        [
+            "abtest-sequential-binary",
+            "--control-successes",
+            "3",
+            "--control-n",
+            "11",
+            "--treatment-successes",
+            "5",
+            "--treatment-n",
+            "12",
+            "--look-number",
+            "1",
+            "--schedule",
+            str(schedule),
+        ],
+    )
+    assert mismatch.exit_code != 0
+    assert "do not match the supplied schedule" in mismatch.output

@@ -530,12 +530,39 @@ def test_overlap_by_group_counts_and_propensities():
     t = np.where(seg == 1, 1, rng.binomial(1, 1 / (1 + np.exp(-x))))
     t[np.flatnonzero(seg == 1)[:3]] = 0
     df = pd.DataFrame({"t": t, "x": x, "seg": seg})
-    out = E.overlap_by_group(df, "t", ["x", "seg"], "seg")
+    out = E.overlap_by_group(df, "t", ["x", "seg"], "seg", clip=0.05)
     g1 = next(g for g in out["groups"] if g["value"] == 1)
     assert g1["n_control"] == 3 and g1["n"] == int(seg.sum())
     assert g1["propensity_min"] > 0.95 and g1["share_extreme_propensity"] == 1.0
+    assert g1["clip"] == 0.05 and g1["share_clipped_propensity"] == 1.0
+    assert g1["ess_treated"] == pytest.approx(g1["n_treated"], rel=0.01)
+    assert g1["ess_control"] == pytest.approx(3.0)
+    assert g1["max_weight"] >= 1 / 0.05
+    assert g1["weight_cv"] > 0
     with pytest.raises(ValueError, match="distinct values"):
         E.overlap_by_group(df, "t", [], "x")
+
+
+def test_overlap_by_group_marks_missing_treatment_arm_as_unavailable():
+    df = pd.DataFrame(
+        {
+            "t": [1] * 20 + [0, 1] * 30,
+            "segment": ["treated_only"] * 20 + ["mixed"] * 60,
+        }
+    )
+    out = E.overlap_by_group(df, "t", [], "segment")
+    treated_only = next(g for g in out["groups"] if g["value"] == "treated_only")
+    assert treated_only["n_treated"] == 20
+    assert treated_only["n_control"] == 0
+    assert treated_only["ess_treated"] == pytest.approx(20)
+    assert treated_only["ess_control"] is None
+
+
+@pytest.mark.parametrize("clip", [0, 0.5, float("nan"), float("inf"), True])
+def test_overlap_by_group_rejects_invalid_clip(clip):
+    df = pd.DataFrame({"t": [0, 1, 0, 1], "segment": ["a", "a", "b", "b"]})
+    with pytest.raises(ValueError, match="clip"):
+        E.overlap_by_group(df, "t", [], "segment", clip=clip)
 
 
 # --- scoring ------------------------------------------------------------------------------------
@@ -665,6 +692,9 @@ def test_hard_tools_and_conclude_schema(hard):
         "never_treated",
         "not_yet_treated",
     ]
+    overlap_tool = next(tool for tool in tools if tool.name == "overlap_by_group")
+    assert "clip" in overlap_tool.parameters["properties"]
+    assert "effective sample sizes" in overlap_tool.description
     assert "candidate_covariates" in json.loads(CausalTools(sc).describe_data())
     assert system_prompt(sc) != SYSTEM
 
@@ -739,8 +769,11 @@ def test_tool_sample_restrictions_validate_and_record(hard):
     )
     assert out["sample"]["dropped_constant_covariates"] == ["enterprise_account"]
     assert ct.results[-1]["covariates"] == ["prior_spend"]
-    seg = json.loads(ct.overlap_by_group("enterprise_account", ["prior_spend"]))
-    assert next(g for g in seg["groups"] if g["value"] == 1)["treated_share"] > 0.98
+    seg = json.loads(ct.overlap_by_group("enterprise_account", ["prior_spend"], clip=0.05))
+    enterprise = next(g for g in seg["groups"] if g["value"] == 1)
+    assert enterprise["treated_share"] > 0.98
+    assert enterprise["clip"] == 0.05
+    assert enterprise["ess_treated"] is not None
 
 
 def test_fake_model_subgroup_did_episode(hard):

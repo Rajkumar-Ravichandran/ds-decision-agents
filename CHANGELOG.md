@@ -4,6 +4,9 @@ This file records user-visible project changes by date.
 
 ## 2027-01-01
 
+- Extend grouped overlap diagnostics with clipped inverse-probability weight variation and
+  treated/control effective sample sizes. Keep raw propensity ranges visible and report
+  missing-arm effective sample sizes as unavailable.
 - Add optional Bonferroni-adjusted family-wise intervals across all reported group policy estimates. Keep pointwise intervals as the default and report the correction scope.
 
 - Add paired scenario-bootstrap intervals for prompt-ablation safety and efficiency outcomes. Average repeated model seeds within each scenario before resampling, and document latency limits.

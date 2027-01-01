@@ -106,9 +106,10 @@ two-way fixed-effects coefficient.
 covariates, each instrument's own estimate, and an over-identification test. A strong first stage \
 does not make an instrument valid: it must also be as good as randomly assigned (possibly given \
 covariates you pass) and affect the outcome only through the treatment.
-- overlap_by_group shows the treated share and propensity range within each value of a segment \
-column. Where a segment has almost no treated or almost no untreated units, its effect is not \
-identified from these data.
+- overlap_by_group shows the treated share, raw propensity range, effective sample sizes, and \
+clipped inverse-probability weight diagnostics within each segment value. These diagnostics do \
+not establish identification. Where a segment has almost no treated or untreated units, the \
+effect is not identified from these data.
 - aipw: cross-fitted augmented inverse-propensity weighting for an ATE. It uses a logistic \
 propensity model and separate linear outcome models for each treatment arm. Under \
 unconfoundedness and adequate overlap, it is consistent if the propensity model is correct or both \
@@ -502,11 +503,11 @@ class CausalTools:
         )
         return self._estimate("staggered_did", e, [], comparison_group=comparison_group)
 
-    def overlap_by_group(self, by: str = "", covariates: Any = None) -> str:
+    def overlap_by_group(self, by: str = "", covariates: Any = None, clip: float = 0.01) -> str:
         covs = self._covariates(covariates)
         self._covariates([by])
         return self._record(
-            "overlap_by_group", est.overlap_by_group(self.sc.data, self.t, covs, by)
+            "overlap_by_group", est.overlap_by_group(self.sc.data, self.t, covs, by, clip=clip)
         )
 
     def tools(self) -> list[Tool]:
@@ -638,13 +639,23 @@ class CausalTools:
             ),
             Tool(
                 "overlap_by_group",
-                "Treated share and propensity range (logistic on the given covariates) within "
-                "each value of a segment column.",
+                "Treated share, raw propensity range, effective sample sizes, and clipped "
+                "inverse-probability weight diagnostics within each segment value. Propensities "
+                "come from logistic regression on the given covariates. These diagnostics do "
+                "not establish identification.",
                 {
                     "type": "object",
                     "properties": {
                         "by": {"type": "string", "description": "Segment column."},
                         "covariates": _COVARIATES,
+                        "clip": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 0.5,
+                            "exclusiveMinimum": True,
+                            "exclusiveMaximum": True,
+                            "description": "Optional propensity clip; defaults to 0.01.",
+                        },
                     },
                     "required": ["by"],
                 },

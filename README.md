@@ -161,6 +161,11 @@ timing only in the data dictionary, and add tools (`instrument_diagnostics`, `st
 schemas are unchanged, and a test pins a hash of them. Baselines on the hard tier: `adjust_all` 5.0% (2/40),
 `design_rules` 10.0% (4/40); running the intended approach through the tools scores 40/40.
 
+`overlap_by_group` reports raw propensity ranges and, for each segment, treated and control
+effective sample sizes, clipped weight pressure, and the share of propensities changed by clipping.
+Use these as support diagnostics. They do not prove positivity or identify an effect. See the
+[interpretation and limits](docs/causal-overlap-by-group.md).
+
 For staggered rollouts where every unit eventually receives treatment, call
 `staggered_did(comparison_group="not_yet_treated")`. Each group-time cell uses units that remain
 untreated in that period. The result covers supported treated unit-periods only. It reports cells

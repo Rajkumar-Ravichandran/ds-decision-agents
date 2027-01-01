@@ -1572,9 +1572,10 @@ def staggered_did(
 
 
 def overlap_by_group(
-    df: pd.DataFrame, treatment: str, covariates: list[str], by: str
+    df: pd.DataFrame, treatment: str, covariates: list[str], by: str, clip: float = 0.01
 ) -> dict[str, Any]:
-    """Treated share and (unclipped) propensity range within each value of a segment column."""
+    """Report within-group propensity support and clipped IPW weight diagnostics."""
+    clip = _validate_clip(clip)
     t = _binary(df, treatment)
     if by not in df.columns:
         raise KeyError(f"Unknown column: {by}")
@@ -1582,10 +1583,22 @@ def overlap_by_group(
     levels = sorted({_py(v) for v in values})
     if len(levels) > 20:
         raise ValueError(f"{by} has {len(levels)} distinct values; use a segment with at most 20")
-    e = propensity_scores(df, treatment, covariates)
+    raw_e = propensity_scores(df, treatment, covariates)
+    e = np.clip(raw_e, clip, 1 - clip)
+    weights = np.where(t == 1, 1 / e, 1 / (1 - e))
+
+    def ess(group_weights: np.ndarray) -> float | None:
+        if group_weights.size == 0:
+            return None
+        return float(group_weights.sum() ** 2 / np.square(group_weights).sum())
+
     groups = []
     for v in levels:
         m = values == v
+        group_weights = weights[m]
+        treated_weights = weights[m & (t == 1)]
+        control_weights = weights[m & (t == 0)]
+
         groups.append(
             {
                 "value": v,
@@ -1593,10 +1606,18 @@ def overlap_by_group(
                 "n_treated": int(t[m].sum()),
                 "n_control": int((1 - t[m]).sum()),
                 "treated_share": float(t[m].mean()),
-                "propensity_min": float(e[m].min()),
-                "propensity_median": float(np.median(e[m])),
-                "propensity_max": float(e[m].max()),
-                "share_extreme_propensity": float(((e[m] < 0.05) | (e[m] > 0.95)).mean()),
+                "propensity_min": float(raw_e[m].min()),
+                "propensity_median": float(np.median(raw_e[m])),
+                "propensity_max": float(raw_e[m].max()),
+                "share_extreme_propensity": float(((raw_e[m] < 0.05) | (raw_e[m] > 0.95)).mean()),
+                "clip": clip,
+                "share_clipped_propensity": float(
+                    ((raw_e[m] < clip) | (raw_e[m] > 1 - clip)).mean()
+                ),
+                "ess_treated": ess(treated_weights),
+                "ess_control": ess(control_weights),
+                "max_weight": float(group_weights.max()),
+                "weight_cv": float(group_weights.std(ddof=0) / group_weights.mean()),
             }
         )
     return _round({"by": by, "covariates": list(covariates), "groups": groups})

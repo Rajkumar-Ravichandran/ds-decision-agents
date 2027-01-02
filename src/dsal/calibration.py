@@ -10,13 +10,39 @@ from typing import Any
 _EPSILON = 1e-15
 
 
+def validate_binary_probability(value: Any, *, field: str = "probability") -> float:
+    """Return a finite binary probability or raise a field-specific validation error."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{field} must be finite numeric")
+    try:
+        probability = float(value)
+    except (OverflowError, ValueError) as error:
+        raise ValueError(f"{field} must be finite numeric") from error
+    if not math.isfinite(probability):
+        raise ValueError(f"{field} must be finite numeric")
+    if not 0 <= probability <= 1:
+        raise ValueError(f"{field} must be between 0 and 1")
+    return probability
+
+
+def validate_binary_outcome(value: Any, *, field: str = "outcome") -> int:
+    """Return a binary integer outcome or raise a field-specific validation error."""
+    if type(value) is not int or value not in (0, 1):
+        raise ValueError(f"{field} must be integer 0 or 1")
+    return value
+
+
 def binary_brier_loss(probability: float, outcome: int) -> float:
     """Return squared error for one binary probability prediction."""
+    probability = validate_binary_probability(probability)
+    outcome = validate_binary_outcome(outcome)
     return (probability - outcome) ** 2
 
 
 def binary_log_loss(probability: float, outcome: int) -> float:
     """Return binary log loss with finite values at probability endpoints."""
+    probability = validate_binary_probability(probability)
+    outcome = validate_binary_outcome(outcome)
     return -outcome * math.log(max(probability, _EPSILON)) - (1 - outcome) * math.log(
         max(1 - probability, _EPSILON)
     )
@@ -49,14 +75,15 @@ def equal_width_ece(
 
     checked: list[tuple[float, int]] = []
     for probability, outcome in zip(probabilities, outcomes, strict=True):
-        if isinstance(probability, bool) or not isinstance(probability, Real):
-            raise ValueError("probabilities must be finite numbers between 0 and 1")
-        value = float(probability)
-        if not math.isfinite(value) or not 0 <= value <= 1:
-            raise ValueError("probabilities must be finite numbers between 0 and 1")
-        if type(outcome) is not int or outcome not in (0, 1):
-            raise ValueError("outcomes must be integer 0 or 1")
-        checked.append((value, outcome))
+        try:
+            value = validate_binary_probability(probability)
+        except ValueError as error:
+            raise ValueError("probabilities must be finite numbers between 0 and 1") from error
+        try:
+            checked_outcome = validate_binary_outcome(outcome)
+        except ValueError as error:
+            raise ValueError("outcomes must be integer 0 or 1") from error
+        checked.append((value, checked_outcome))
 
     reliability: list[dict[str, Any]] = []
     weighted_gap = 0.0

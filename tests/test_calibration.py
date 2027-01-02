@@ -12,6 +12,23 @@ def test_binary_losses_handle_exact_probability_endpoints():
     assert binary_log_loss(1.0, 0) > 30
 
 
+@pytest.mark.parametrize("loss", [binary_brier_loss, binary_log_loss])
+@pytest.mark.parametrize(
+    "probability",
+    [True, -0.01, 1.01, float("nan"), float("inf"), 10**400, "0.5"],
+)
+def test_binary_losses_reject_invalid_probabilities(loss, probability):
+    with pytest.raises(ValueError, match="probability"):
+        loss(probability, 1)
+
+
+@pytest.mark.parametrize("loss", [binary_brier_loss, binary_log_loss])
+@pytest.mark.parametrize("outcome", [True, -1, 2, 1.0])
+def test_binary_losses_reject_invalid_outcomes(loss, outcome):
+    with pytest.raises(ValueError, match="outcome must be integer 0 or 1"):
+        loss(0.5, outcome)
+
+
 def test_equal_width_ece_includes_lower_edges_and_probability_one():
     ece, bins = equal_width_ece([0.0, 0.1, 1.0], [0, 1, 1], include_empty=True)
 
@@ -43,6 +60,7 @@ def test_equal_width_ece_can_return_all_empty_bins():
     [
         ([0.5], [], 10, "equal lengths"),
         ([True], [1], 10, "finite numbers"),
+        ([10**400], [1], 10, "finite numbers"),
         ([1.1], [1], 10, "finite numbers"),
         ([float("nan")], [1], 10, "finite numbers"),
         ([0.5], [True], 10, "integer 0 or 1"),

@@ -8,7 +8,6 @@ scenario and seed), events.jsonl (every model and tool call), and summary.json. 
 from __future__ import annotations
 
 import json
-import math
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable
@@ -20,7 +19,12 @@ from typing import Any
 import numpy as np
 
 from dsal.artifacts import append_jsonl_result, atomic_write_text, read_jsonl_results
-from dsal.calibration import binary_brier_loss, binary_log_loss, equal_width_ece
+from dsal.calibration import (
+    binary_brier_loss,
+    binary_log_loss,
+    equal_width_ece,
+    validate_binary_probability,
+)
 from dsal.causal.agent import BASELINES, CausalResult, Conclusion, run_baseline, run_causal_agent
 from dsal.causal.simulator import (
     HARD_ADJUSTMENT_STRATEGIES,
@@ -346,11 +350,10 @@ def _metric(
 def _valid_identifiability_probability(row: dict[str, Any]) -> float | None:
     if row.get("identifiability_probability_invalid") is True:
         return None
-    value = row.get("identifiability_probability")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    try:
+        return validate_binary_probability(row.get("identifiability_probability"))
+    except ValueError:
         return None
-    probability = float(value)
-    return probability if math.isfinite(probability) and 0 <= probability <= 1 else None
 
 
 def _invalid_identifiability_probability(row: dict[str, Any]) -> bool:

@@ -16,6 +16,8 @@ import pandas as pd
 from scipy import stats
 from statsmodels.stats.proportion import confint_proportions_2indep
 
+from .limits import MAX_BINOMIAL_COUNT
+
 MAX_PLANNED_CLUSTER_SIZE = 1_000_000
 MAX_PLANNED_CLUSTERS_PER_ARM = 1_048_576
 MAX_CLUSTER_SENSITIVITY_VALUES = 10
@@ -723,6 +725,8 @@ def planned_look_bernoulli_difference(
     for name, value in counts.items():
         if isinstance(value, bool) or not isinstance(value, Integral):
             raise ValueError(f"{name} must be an integer")
+        if value > MAX_BINOMIAL_COUNT:
+            raise ValueError(f"{name} must not exceed {MAX_BINOMIAL_COUNT}")
     if control_n < 1 or treatment_n < 1:
         raise ValueError("each arm must have at least one observation")
     if not 0 <= control_successes <= control_n:

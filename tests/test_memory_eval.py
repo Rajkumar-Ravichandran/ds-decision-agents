@@ -89,6 +89,7 @@ def test_rejects_boolean_confidence_and_outcome():
     [
         ({"confidence_after": 1.1}, "between 0 and 1"),
         ({"confidence_after": float("nan")}, "finite numeric"),
+        ({"confidence_after": 10**400}, "finite numeric"),
         ({"evidence_effect": []}, "evidence_effect must be one of"),
         ({"outcome": 2}, "outcome must be integer 0 or 1"),
     ],

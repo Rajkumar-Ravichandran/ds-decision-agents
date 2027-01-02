@@ -96,6 +96,12 @@ def test_identifiability_probability_parser_is_optional_and_bounded(raw, expecte
     assert conclusion.identifiability_probability_invalid is invalid
 
 
+def test_saved_identifiability_probability_rejects_unrepresentable_integer():
+    from dsal.causal.evaluate import _valid_identifiability_probability
+
+    assert _valid_identifiability_probability({"identifiability_probability": 10**400}) is None
+
+
 def test_identifiability_probability_is_optional_in_both_conclude_schemas():
     for tier in ("standard", "hard"):
         schema = conclude_tool(tier).spec()["function"]["parameters"]

@@ -7,13 +7,18 @@ import json
 import math
 from collections import defaultdict
 from itertools import combinations
-from numbers import Real
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from dsal.calibration import binary_brier_loss, binary_log_loss, equal_width_ece
+from dsal.calibration import (
+    binary_brier_loss,
+    binary_log_loss,
+    equal_width_ece,
+    validate_binary_outcome,
+    validate_binary_probability,
+)
 
 _EFFECTS = {"support", "contradict", "neutral"}
 _MAX_INPUT_BYTES = 64 * 1024 * 1024
@@ -86,15 +91,9 @@ def _validate_row(row: Any, line_number: int, seen: set[tuple[str, str, str]]) -
         raise ValueError(
             f"memory prediction line {line_number} network_type must be a non-empty string"
         )
-    outcome = row["outcome"]
-    if type(outcome) is not int or outcome not in (0, 1):
-        raise ValueError(f"memory prediction line {line_number} outcome must be integer 0 or 1")
+    validate_binary_outcome(row["outcome"], field=f"memory prediction line {line_number} outcome")
     for key in ("confidence_before", "confidence_after"):
-        value = row[key]
-        if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
-            raise ValueError(f"memory prediction line {line_number} {key} must be finite numeric")
-        if not 0 <= value <= 1:
-            raise ValueError(f"memory prediction line {line_number} {key} must be between 0 and 1")
+        validate_binary_probability(row[key], field=f"memory prediction line {line_number} {key}")
     effect = row["evidence_effect"]
     if not isinstance(effect, str) or effect not in _EFFECTS:
         raise ValueError(

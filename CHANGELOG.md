@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2027-01-02
 
+- Validate probability and outcome inputs consistently in binary calibration metrics and memory/causal evaluation. Convert oversized numeric inputs to clear validation errors instead of leaking `OverflowError`.
 - Add paired workflow comparisons for complete, design-matched agent runs. Bootstrap task clusters after averaging model seeds within each task. Report workflow completion, decision grade, end-to-end success, and stage-level differences with explicit simulator limits. Add an offline synthetic example.
 
 - Add a local end-to-end workflow scorecard for saved A/B, RCA, and causal runs. Report workflow-stage completion separately from the existing simulator decision grade, and retain a result-only score when older runs have no workflow trace.

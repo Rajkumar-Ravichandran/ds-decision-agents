@@ -78,3 +78,37 @@ agent used good judgment. The decision grade is synthetic because the simulator 
 
 The scorecard does not repair or rewrite its inputs. Keep the original run directory and use a new
 output path for each report.
+
+## Compare two runs
+
+Use `workflow-compare` to test a baseline and candidate on the same task and seed pairs:
+
+```bash
+uv run decide workflow-compare \
+  examples/workflow-comparison-demo/baseline \
+  examples/workflow-comparison-demo/candidate \
+  --bootstrap-replicates 5000 \
+  --bootstrap-seed 0 \
+  --json-out /tmp/workflow-comparison.json \
+  --markdown-out /tmp/workflow-comparison.md
+```
+
+The [example](../examples/workflow-comparison-demo/README.md) uses synthetic records. It checks
+the local command path; it is not model performance evidence. Replace both example paths with your
+own completed run directories to compare real model evaluations.
+
+The comparison stops if either run is incomplete, has a missing workflow trace, or has a different
+source fingerprint, task design, simulator truth, or task/seed set. Both runs must use the same
+source fingerprint so the comparison does not mix code revisions. Model and prompt settings can
+differ; the report records each model and design.
+
+The report compares workflow completion, deterministic decision grade, and end-to-end success. It
+also compares each required workflow stage. The bootstrap resamples task clusters. Repeated seeds
+for one task are averaged first, so they do not count as independent tasks. The report gives a
+paired percentile interval and a bootstrap share of non-positive differences. That share is not a
+p-value. With fewer than ten task clusters, treat intervals as unstable. A stage that applies to
+fewer than two task clusters has no interval.
+
+The estimates describe this simulator and matched task set. They do not establish real-world
+performance or causality. The command writes aggregate metrics only. It does not write task IDs,
+truth records, prompts, reasoning, tool arguments, or raw tool output to its report.

@@ -5,7 +5,13 @@ import pytest
 from typer.testing import CliRunner
 
 from dsal.decide_cli import app
-from dsal.workflow_scorecard import evaluate_workflow_scorecard, render_workflow_scorecard_markdown
+from dsal.workflow_scorecard import (
+    compare_workflow_runs,
+    evaluate_workflow_scorecard,
+    render_workflow_comparison_markdown,
+    render_workflow_scorecard_markdown,
+    write_workflow_comparison,
+)
 
 
 def _step(index, tool, success=True):
@@ -36,6 +42,7 @@ def _abtest_row(item="clean_win-00", *, correct=True, trace=None):
         "scenario_id": item,
         "seed": 0,
         "family": "clean_win",
+        "truth": "ship",
         "decision": "ship" if correct else "stop",
         "correct": correct,
         "plan_frozen": True,
@@ -370,3 +377,185 @@ def test_scorecard_rejects_a_torn_final_line_without_repairing_it(tmp_path):
     with pytest.raises(ValueError, match="audit did not modify it"):
         evaluate_workflow_scorecard([run])
     assert path.read_bytes() == original
+
+
+def _write_paired_runs(
+    base: Path, *, candidate_correct_count: int = 8, candidate_config: dict | None = None
+):
+    base.mkdir(parents=True, exist_ok=True)
+    baseline_dir, candidate_dir = base / "baseline", base / "candidate"
+    baseline_rows = []
+    candidate_rows = []
+    for task in range(12):
+        for seed in (0, 1):
+            baseline_row = _abtest_row(f"task-{task:02d}", correct=task < 6)
+            candidate_row = _abtest_row(f"task-{task:02d}", correct=task < candidate_correct_count)
+            baseline_row["seed"] = seed
+            candidate_row["seed"] = seed
+            baseline_rows.append(baseline_row)
+            candidate_rows.append(candidate_row)
+    shared = {"seeds": [0, 1], "source_fingerprint": "a" * 64, "prompt_style": "base"}
+    _write_run(baseline_dir, "abtest", baseline_rows, n=12, **shared)
+    run_config = {**shared, **(candidate_config or {})}
+    _write_run(candidate_dir, "abtest", candidate_rows, n=12, **run_config)
+    return baseline_dir, candidate_dir, baseline_rows, candidate_rows
+
+
+def test_paired_workflow_comparison_uses_task_clusters_and_reports_stage_differences(tmp_path):
+    baseline, candidate, _, _ = _write_paired_runs(tmp_path)
+
+    report = compare_workflow_runs(baseline, candidate, bootstrap_replicates=500, bootstrap_seed=7)
+
+    decision = report["metrics"]["decision_correct"]
+    assert (
+        report["design"]["bootstrap_unit"]
+        == "task cluster; paired model seeds averaged within task"
+    )
+    assert decision["task_clusters"] == 12
+    assert decision["paired_task_seed_rows"] == 24
+    assert decision["baseline_rate"] == 0.5
+    assert decision["candidate_rate"] == round(8 / 12, 4)
+    assert decision["difference_percentage_points"] == 16.67
+    assert decision["interval_95_percentage_points"][0] <= decision["difference_percentage_points"]
+    assert report["metrics"]["workflow_complete"]["difference_percentage_points"] == 0
+    assert "preflight_before_preregistration" in report["workflow_stages"]
+    assert "task-00" not in json.dumps(report)
+
+
+def test_workflow_comparison_requires_same_source_design_and_task_pairs(tmp_path):
+    baseline, candidate, _, _ = _write_paired_runs(tmp_path / "fingerprint")
+    candidate_config = json.loads((candidate / "config.json").read_text())
+    candidate_config["source_fingerprint"] = "b" * 64
+    (candidate / "config.json").write_text(json.dumps(candidate_config) + "\n")
+    with pytest.raises(ValueError, match="source fingerprints differ"):
+        compare_workflow_runs(baseline, candidate)
+
+    other_base = tmp_path / "task-mismatch"
+    baseline, candidate, _, candidate_rows = _write_paired_runs(other_base)
+    candidate_rows[0]["scenario_id"] = "other-task"
+    (candidate / "results.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in candidate_rows), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="task/seed pairs differ"):
+        compare_workflow_runs(baseline, candidate)
+
+    other_base = tmp_path / "truth-mismatch"
+    baseline, candidate, _, candidate_rows = _write_paired_runs(other_base)
+    candidate_rows[0]["truth"] = "hold"
+    (candidate / "results.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in candidate_rows), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="task truth differs"):
+        compare_workflow_runs(baseline, candidate)
+
+
+def test_workflow_comparison_rejects_incomplete_or_untraced_runs(tmp_path):
+    baseline, candidate, _, candidate_rows = _write_paired_runs(tmp_path)
+    candidate_rows.pop()
+    (candidate / "results.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in candidate_rows), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="candidate run is incomplete"):
+        compare_workflow_runs(baseline, candidate)
+
+    other_base = tmp_path / "untraced"
+    baseline, candidate, _, candidate_rows = _write_paired_runs(other_base)
+    for row in candidate_rows:
+        row.pop("workflow_trace")
+    (candidate / "results.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in candidate_rows), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="missing workflow traces"):
+        compare_workflow_runs(baseline, candidate)
+
+
+def test_workflow_comparison_cli_writes_reports_safely(tmp_path):
+    baseline, candidate, _, _ = _write_paired_runs(tmp_path / "runs")
+    json_out, markdown_out = (
+        tmp_path / "out" / "comparison.json",
+        tmp_path / "out" / "comparison.md",
+    )
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "workflow-compare",
+            str(baseline),
+            str(candidate),
+            "--bootstrap-replicates",
+            "200",
+            "--json-out",
+            str(json_out),
+            "--markdown-out",
+            str(markdown_out),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    report = json.loads(json_out.read_text(encoding="utf-8"))
+    assert report["metrics"]["decision_correct"]["difference_percentage_points"] == 16.67
+    assert "Decision agent workflow comparison" in markdown_out.read_text(encoding="utf-8")
+
+    protected = baseline / "comparison.json"
+    with pytest.raises(ValueError, match="outside both run directories"):
+        write_workflow_comparison(report, protected, None, [baseline, candidate])
+    assert not protected.exists()
+
+
+def test_workflow_comparison_markdown_escapes_untrusted_run_names(tmp_path):
+    baseline, candidate, _, _ = _write_paired_runs(
+        tmp_path,
+        candidate_config={"name": "<img src=x> | candidate"},
+    )
+
+    rendered = render_workflow_comparison_markdown(compare_workflow_runs(baseline, candidate))
+
+    assert "<img" not in rendered
+    assert "&lt;img" in rendered
+    assert r"\| candidate" in rendered
+
+
+def test_synthetic_workflow_comparison_example_is_runnable():
+    root = Path(__file__).parents[1] / "examples" / "workflow-comparison-demo"
+
+    report = compare_workflow_runs(root / "baseline", root / "candidate", bootstrap_replicates=200)
+
+    assert report["metrics"]["decision_correct"]["difference_percentage_points"] == 16.67
+    assert report["metrics"]["workflow_complete"]["difference_percentage_points"] == 0
+
+
+def test_workflow_comparison_marks_single_task_stage_uncertainty_unavailable(tmp_path):
+    baseline_dir, candidate_dir = tmp_path / "baseline", tmp_path / "candidate"
+    baseline_rows, candidate_rows = [], []
+    for task in range(12):
+        truth = {
+            "is_real_change": task == 0,
+            "is_expected": False,
+            "is_data_issue": False,
+            "root_causes": [],
+        }
+        trace = [_step(0, "test_change")]
+        if task == 0:
+            trace.extend(
+                [
+                    _step(1, "check_completeness"),
+                    _step(2, "known_events"),
+                    _step(3, "contributions"),
+                ]
+            )
+        for seed in (0, 1):
+            before = _rca_row(f"case-{task:02d}", truth=truth, trace=trace)
+            after = _rca_row(f"case-{task:02d}", truth=truth, trace=trace)
+            before["seed"] = after["seed"] = seed
+            baseline_rows.append(before)
+            candidate_rows.append(after)
+    config = {"seeds": [0, 1], "source_fingerprint": "c" * 64}
+    _write_run(baseline_dir, "rca", baseline_rows, n=12, **config)
+    _write_run(candidate_dir, "rca", candidate_rows, n=12, **config)
+
+    report = compare_workflow_runs(baseline_dir, candidate_dir, bootstrap_replicates=200)
+
+    attribution = report["workflow_stages"]["cause_attribution_after_context"]
+    assert attribution["task_clusters"] == 1
+    assert attribution["interval_95_percentage_points"] is None
+    assert attribution["uncertainty_status"] == "not_available_fewer_than_two_task_clusters"

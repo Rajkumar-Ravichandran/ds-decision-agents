@@ -1,0 +1,12 @@
+{
+  "kind": "abtest",
+  "name": "synthetic-baseline",
+  "model": "synthetic-baseline-model",
+  "prompt_style": "baseline",
+  "seeds": [
+    0
+  ],
+  "n_scenarios": 12,
+  "scenario_seed": 20270102,
+  "source_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

@@ -74,6 +74,12 @@ The session reports first-try learning checks separately from causal-practice sc
 synthetic scenarios and does not claim broad causal mastery. The mode is local, deterministic, and
 does not call a model.
 
+The repository also includes an [open-format agent skill](.agents/skills/ds-decision-analyst/SKILL.md)
+that follows the [Agent Skills specification](https://agentskills.io/specification).
+It routes practice and benchmark requests to the existing commands, uses deterministic baselines by
+default, and keeps simulator results separate from claims about real data. Compatible coding agents
+can load it as a project skill.
+
 Causal evaluation also accepts an optional `identifiability_probability` per conclusion. Reports
 score it against known simulator truth with Brier score, log loss, and a 10-bin reliability table.
 This measures confidence in whether the design identifies the estimand. It does not measure

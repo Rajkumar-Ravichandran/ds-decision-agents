@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .limits import MAX_BINOMIAL_COUNT
+
 
 def _object_without_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
@@ -49,6 +51,8 @@ def load_binary_look_schedule(path: Path) -> dict[str, Any]:
             size = look[arm]
             if isinstance(size, bool) or not isinstance(size, int) or size < 1:
                 raise ValueError(f"look {number} {arm} must be a positive integer")
+            if size > MAX_BINOMIAL_COUNT:
+                raise ValueError(f"look {number} {arm} must not exceed {MAX_BINOMIAL_COUNT}")
             if size < previous_sizes[arm]:
                 raise ValueError(f"look {number} {arm} cannot decrease from the previous look")
             previous_sizes[arm] = size

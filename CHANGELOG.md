@@ -4,6 +4,7 @@ This file records user-visible project changes by date.
 
 ## 2027-01-02
 
+- Reject sequential binary sample sizes and look counts outside the supported 64-bit range before calling SciPy. Apply the same bound when loading saved schedules.
 - Validate probability and outcome inputs consistently in binary calibration metrics and memory/causal evaluation. Convert oversized numeric inputs to clear validation errors instead of leaking `OverflowError`.
 - Add paired workflow comparisons for complete, design-matched agent runs. Bootstrap task clusters after averaging model seeds within each task. Report workflow completion, decision grade, end-to-end success, and stage-level differences with explicit simulator limits. Add an offline synthetic example.
 

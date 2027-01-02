@@ -49,6 +49,8 @@ def test_planned_look_is_inconclusive_with_zero_or_one_observation() -> None:
         ((0, 1, 0, 1, 1, 0), "planned_looks"),
         ((0, 1, 0, 1, 1, 1, 1.0), "alpha"),
         ((0, 1, 0, 1, True, 1), "look_number"),
+        ((0, 10**1000, 0, 1, 1, 1), "control_n must not exceed"),
+        ((0, 1, 0, 1, 1, 10**1000), "planned_looks must not exceed"),
     ],
 )
 def test_planned_look_rejects_invalid_inputs(args: tuple, message: str) -> None:
@@ -176,6 +178,25 @@ def test_schedule_loader_rejects_invalid_json_contract(tmp_path, body: str, mess
     path.write_text(body, encoding="utf-8")
 
     with pytest.raises(ValueError, match=message):
+        load_binary_look_schedule(path)
+
+
+def test_schedule_loader_rejects_sample_sizes_outside_supported_range(tmp_path) -> None:
+    path = tmp_path / "oversized.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "alpha": 0.05,
+                "looks": [
+                    {"control_n": 10**1000, "treatment_n": 1000},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="control_n must not exceed"):
         load_binary_look_schedule(path)
 
 

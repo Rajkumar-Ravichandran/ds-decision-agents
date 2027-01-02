@@ -187,6 +187,10 @@ def run_rca_eval(
             "score_raw": score_report(res.raw_report, sc.truth) if mode == "agent" else None,
             "stopped_reason": ep.stopped_reason if ep else ("final" if primary else "crash"),
             "n_steps": len(ep.steps) if ep else 0,
+            "workflow_trace": [
+                {"step": index, "tool": step.tool, "success": not step.error}
+                for index, step in enumerate(ep.steps if ep else [])
+            ],
             "repairs": ep.repairs if ep else [],
             "latency_s": ep.latency_s if ep else round(time.perf_counter() - t0, 3),
             "prompt_tokens": ep.prompt_tokens if ep else 0,

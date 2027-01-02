@@ -464,5 +464,25 @@ def mlflow_log_cmd(
     console.print_json(data=results)
 
 
+@app.command("workflow-scorecard")
+def workflow_scorecard_cmd(
+    run_dirs: list[Path] = typer.Argument(..., help="Saved A/B, RCA, or causal run directories."),
+    json_out: Path | None = typer.Option(None, "--json-out", help="Write the JSON scorecard."),
+    markdown_out: Path | None = typer.Option(
+        None, "--markdown-out", help="Write a concise Markdown scorecard."
+    ),
+) -> None:
+    """Score workflow completion separately from deterministic decision quality."""
+    from dsal.workflow_scorecard import evaluate_workflow_scorecard, write_workflow_scorecard
+
+    try:
+        report = evaluate_workflow_scorecard(run_dirs)
+        if json_out is not None or markdown_out is not None:
+            write_workflow_scorecard(report, json_out, markdown_out, input_dirs=run_dirs)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc), param_hint="RUN_DIR") from exc
+    console.print_json(data=report)
+
+
 if __name__ == "__main__":
     app()

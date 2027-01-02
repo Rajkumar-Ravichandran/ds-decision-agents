@@ -239,6 +239,10 @@ def result_row(sc: Scenario, seed: int, res: CausalResult) -> dict[str, Any]:
         "reasoning": (c.reasoning if c else "")[:2000],
         "truth": asdict(sc.truth),
         "tools_used": [st.tool for st in res.steps],
+        "workflow_trace": [
+            {"step": index, "tool": step.tool, "success": not step.error}
+            for index, step in enumerate(res.steps)
+        ],
         "stopped_reason": res.stopped_reason,
         "n_steps": len(res.steps),
         "n_tool_errors": sum(st.error for st in res.steps),

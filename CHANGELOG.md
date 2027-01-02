@@ -4,6 +4,8 @@ This file records user-visible project changes by date.
 
 ## 2027-01-02
 
+- Add a local end-to-end workflow scorecard for saved A/B, RCA, and causal runs. Report workflow-stage completion separately from the existing simulator decision grade, and retain a result-only score when older runs have no workflow trace.
+
 - Improve the DS Decision Analyst skill's Socratic practice protocol. It now waits for learner answers, adapts the next question, gives a small hint when needed, and delays the case conclusion until the learner attempts an answer. Add a regression test for these teaching rules.
 
 - Add a portable DS Decision Analyst skill. It routes agent practice and benchmark requests to deterministic project commands and states the simulation, data, and model boundaries. Test its metadata and command links.

@@ -4,6 +4,8 @@ This file records user-visible project changes by date.
 
 ## 2027-01-02
 
+- Improve the DS Decision Analyst skill's Socratic practice protocol. It now waits for learner answers, adapts the next question, gives a small hint when needed, and delays the case conclusion until the learner attempts an answer. Add a regression test for these teaching rules.
+
 - Add a portable DS Decision Analyst skill. It routes agent practice and benchmark requests to deterministic project commands and states the simulation, data, and model boundaries. Test its metadata and command links.
 
 ## 2027-01-01

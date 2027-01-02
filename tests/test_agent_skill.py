@@ -49,3 +49,13 @@ def test_skill_separates_synthetic_results_from_real_decisions() -> None:
     assert "real data" in body.lower()
     assert "Do not describe it as a causal conclusion" in body
     assert "Do not start an LLM run" in body
+
+
+def test_skill_socratic_practice_waits_and_adapts_before_explaining() -> None:
+    _, body = _skill()
+
+    assert "Wait for the learner's answer" in body
+    assert "Use the answer to choose the next question" in body
+    assert "give one small hint" in body
+    assert "Do not reveal the case conclusion before the learner has made an attempt" in body
+    assert "ask the learner to summarize the lesson" in body

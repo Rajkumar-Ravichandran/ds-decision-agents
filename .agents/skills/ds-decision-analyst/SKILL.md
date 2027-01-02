@@ -9,7 +9,7 @@ Use this project to practice or assess statistical decision workflows. Its scena
 
 ## Select the workflow
 
-- For guided causal practice, run `uv run decide practice-causal --socratic --rounds 5`. Start with one question about assignment or comparison validity. Let the learner answer before you discuss the case.
+- For guided causal practice, run `uv run decide practice-causal --socratic --rounds 5`. Ask one question at a time about assignment, comparison validity, or the target population. Wait for the learner's answer before you give feedback or the next question. Use the answer to choose the next question. If the learner is stuck, give one small hint, then ask again. Do not reveal the case conclusion before the learner has made an attempt. At the end, explain the correct reasoning, identify one remaining limitation, and ask the learner to summarize the lesson.
 - For an A/B decision-agent benchmark, run `uv run decide abtest --model rules --name <unique-run-name>`. The rules baseline is deterministic and does not call a model.
 - For a metric root-cause benchmark, run `uv run decide rca --baseline --name <unique-run-name>`. This uses the project's deterministic baseline.
 - For a causal identification benchmark, run `uv run decide causal --model baseline:design_rules --name <unique-run-name>`. This uses deterministic design rules.

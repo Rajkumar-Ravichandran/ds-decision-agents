@@ -484,5 +484,33 @@ def workflow_scorecard_cmd(
     console.print_json(data=report)
 
 
+@app.command("workflow-compare")
+def workflow_compare_cmd(
+    baseline_run: Path = typer.Argument(..., help="Complete baseline run directory."),
+    candidate_run: Path = typer.Argument(..., help="Complete candidate run directory."),
+    json_out: Path | None = typer.Option(None, "--json-out", help="Write the JSON comparison."),
+    markdown_out: Path | None = typer.Option(
+        None, "--markdown-out", help="Write a concise Markdown comparison."
+    ),
+    bootstrap_replicates: int = typer.Option(5000, "--bootstrap-replicates", min=100, max=20_000),
+    bootstrap_seed: int = typer.Option(0, "--bootstrap-seed", min=0),
+) -> None:
+    """Compare matched complete runs with paired task-cluster uncertainty intervals."""
+    from dsal.workflow_scorecard import compare_workflow_runs, write_workflow_comparison
+
+    try:
+        report = compare_workflow_runs(
+            baseline_run,
+            candidate_run,
+            bootstrap_replicates=bootstrap_replicates,
+            bootstrap_seed=bootstrap_seed,
+        )
+        if json_out is not None or markdown_out is not None:
+            write_workflow_comparison(report, json_out, markdown_out, [baseline_run, candidate_run])
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc), param_hint="RUN_DIR") from exc
+    console.print_json(data=report)
+
+
 if __name__ == "__main__":
     app()

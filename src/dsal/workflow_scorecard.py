@@ -10,7 +10,10 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from dsal.artifacts import atomic_write_text
+from dsal.stats import paired_bootstrap_diff
 
 _MAX_CONFIG_BYTES = 1_000_000
 _MAX_RESULTS_BYTES = 128 * 1024 * 1024
@@ -283,7 +286,7 @@ def _rounded_rate(numerator: int, denominator: int) -> float | None:
     return None if denominator == 0 else round(numerator / denominator, 4)
 
 
-def _evaluate_run(run_dir: str | Path) -> dict[str, Any]:
+def _evaluate_run(run_dir: str | Path, *, include_task_outcomes: bool = False) -> dict[str, Any]:
     root = Path(run_dir).expanduser()
     config = _read_json(root / "config.json", _MAX_CONFIG_BYTES)
     rows = _read_jsonl(root / "results.jsonl")
@@ -321,6 +324,7 @@ def _evaluate_run(run_dir: str | Path) -> dict[str, Any]:
     traced = complete = correct = end_to_end = 0
     stage_totals: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     by_family: dict[str, list[tuple[bool | None, bool]]] = defaultdict(list)
+    task_outcomes: list[dict[str, Any]] = []
     for row in rows:
         item, seed = row.get(identity_key), row.get("seed")
         if not isinstance(item, str) or type(seed) is not int or seed not in seeds:
@@ -346,6 +350,21 @@ def _evaluate_run(run_dir: str | Path) -> dict[str, Any]:
         if not isinstance(family, str):
             family = "unspecified"
         by_family[family].append((workflow_complete, is_correct))
+        if include_task_outcomes:
+            task_outcomes.append(
+                {
+                    "task_id": item,
+                    "seed": seed,
+                    "family": family,
+                    "truth": row.get("truth"),
+                    "workflow_complete": workflow_complete,
+                    "decision_correct": is_correct,
+                    "end_to_end_success": (
+                        None if workflow_complete is None else workflow_complete and is_correct
+                    ),
+                    "stages": checks,
+                }
+            )
 
     family_report = {}
     for family, values in sorted(by_family.items()):
@@ -360,7 +379,7 @@ def _evaluate_run(run_dir: str | Path) -> dict[str, Any]:
                 sum(workflow is True and ok for workflow, ok in values), family_traced
             ),
         }
-    return {
+    result = {
         "run_name": config.get("name", root.name),
         "agent": kind,
         "model": config.get("model", "unknown"),
@@ -391,6 +410,9 @@ def _evaluate_run(run_dir: str | Path) -> dict[str, Any]:
         ),
         "by_family": family_report,
     }
+    if include_task_outcomes:
+        result["_task_outcomes"] = task_outcomes
+    return result
 
 
 def evaluate_workflow_scorecard(run_dirs: list[str | Path]) -> dict[str, Any]:
@@ -423,6 +445,290 @@ def evaluate_workflow_scorecard(run_dirs: list[str | Path]) -> dict[str, Any]:
         ),
         "runs": runs,
     }
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _paired_task_rates(
+    baseline_rows: list[dict[str, Any]],
+    candidate_rows: list[dict[str, Any]],
+    metric: str,
+    *,
+    bootstrap_replicates: int,
+    bootstrap_seed: int,
+    stage: str | None = None,
+) -> dict[str, Any]:
+    def grouped(rows: list[dict[str, Any]]) -> dict[str, list[float]]:
+        values: dict[str, list[float]] = defaultdict(list)
+        for row in rows:
+            outcome = row["stages"].get(stage) if stage else row[metric]
+            if outcome is not None:
+                values[row["task_id"]].append(float(outcome))
+        return values
+
+    baseline = grouped(baseline_rows)
+    candidate = grouped(candidate_rows)
+    if baseline.keys() != candidate.keys():
+        raise ValueError("baseline and candidate stage applicability differs")
+    task_ids = sorted(baseline)
+    if not task_ids:
+        raise ValueError("paired comparison has no applicable task clusters")
+    if any(len(baseline[item]) != len(candidate[item]) for item in task_ids):
+        raise ValueError("baseline and candidate seed counts differ within a task")
+    baseline_rates = np.asarray([np.mean(baseline[item]) for item in task_ids], dtype=float)
+    candidate_rates = np.asarray([np.mean(candidate[item]) for item in task_ids], dtype=float)
+    if len(task_ids) < 2:
+        if stage is None:
+            raise ValueError("paired bootstrap needs at least two task clusters")
+        return {
+            "task_clusters": 1,
+            "paired_task_seed_rows": len(baseline[task_ids[0]]),
+            "baseline_rate": round(float(baseline_rates.mean()), 4),
+            "candidate_rate": round(float(candidate_rates.mean()), 4),
+            "difference_percentage_points": round(
+                float(candidate_rates.mean() - baseline_rates.mean()) * 100, 2
+            ),
+            "interval_95_percentage_points": None,
+            "bootstrap_share_nonpositive": None,
+            "uncertainty_status": "not_available_fewer_than_two_task_clusters",
+            "uncertainty_warning": "fewer than two applicable task clusters",
+        }
+    result = paired_bootstrap_diff(
+        baseline_rates,
+        candidate_rates,
+        n_boot=bootstrap_replicates,
+        seed=bootstrap_seed,
+    )
+    return {
+        "task_clusters": len(task_ids),
+        "paired_task_seed_rows": sum(len(baseline[item]) for item in task_ids),
+        "baseline_rate": round(float(baseline_rates.mean()), 4),
+        "candidate_rate": round(float(candidate_rates.mean()), 4),
+        "difference_percentage_points": round(result["diff"] * 100, 2),
+        "interval_95_percentage_points": [
+            round(result["lo"] * 100, 2),
+            round(result["hi"] * 100, 2),
+        ],
+        "bootstrap_share_nonpositive": round(result["p_not_better"], 4),
+        "uncertainty_status": "estimated",
+        "uncertainty_warning": (
+            "fewer than ten task clusters; interval is unstable" if len(task_ids) < 10 else None
+        ),
+    }
+
+
+def compare_workflow_runs(
+    baseline_dir: str | Path,
+    candidate_dir: str | Path,
+    *,
+    bootstrap_replicates: int = 5000,
+    bootstrap_seed: int = 0,
+) -> dict[str, Any]:
+    """Compare complete, design-matched saved runs with paired task-cluster bootstrap."""
+    if isinstance(bootstrap_replicates, bool) or not isinstance(bootstrap_replicates, int):
+        raise ValueError("bootstrap_replicates must be an integer from 100 to 20000")
+    if not 100 <= bootstrap_replicates <= 20_000:
+        raise ValueError("bootstrap_replicates must be an integer from 100 to 20000")
+    if (
+        isinstance(bootstrap_seed, bool)
+        or not isinstance(bootstrap_seed, int)
+        or bootstrap_seed < 0
+    ):
+        raise ValueError("bootstrap_seed must be a non-negative integer")
+    baseline_root = Path(baseline_dir).expanduser().resolve(strict=False)
+    candidate_root = Path(candidate_dir).expanduser().resolve(strict=False)
+    if baseline_root == candidate_root:
+        raise ValueError("baseline and candidate must be different run directories")
+    baseline = _evaluate_run(baseline_dir, include_task_outcomes=True)
+    candidate = _evaluate_run(candidate_dir, include_task_outcomes=True)
+    baseline_rows = baseline.pop("_task_outcomes")
+    candidate_rows = candidate.pop("_task_outcomes")
+    if baseline["agent"] != candidate["agent"]:
+        raise ValueError("baseline and candidate must use the same agent workflow")
+    for label, run in (("baseline", baseline), ("candidate", candidate)):
+        if run["status"] != "complete":
+            raise ValueError(
+                f"{label} run is incomplete; paired comparison needs every configured row"
+            )
+        if run["workflow_evidence_status"] != "complete":
+            raise ValueError(f"{label} run has missing workflow traces")
+        if not run["design"]["source_fingerprint"]:
+            raise ValueError(f"{label} run has no source fingerprint for design verification")
+    if baseline["design"]["source_fingerprint"] != candidate["design"]["source_fingerprint"]:
+        raise ValueError("baseline and candidate source fingerprints differ")
+    for key in ("n_scenarios", "scenario_seed", "tier"):
+        if baseline["design"][key] != candidate["design"][key]:
+            raise ValueError(f"baseline and candidate design field {key} differs")
+    if sorted(baseline["design"]["seeds"]) != sorted(candidate["design"]["seeds"]):
+        raise ValueError("baseline and candidate model seeds differ")
+    if baseline["design"]["n_scenarios"] < 2:
+        raise ValueError("paired comparison needs at least two configured task clusters")
+
+    def keyed(rows: list[dict[str, Any]]) -> dict[tuple[str, int], dict[str, Any]]:
+        result = {(row["task_id"], row["seed"]): row for row in rows}
+        if len(result) != len(rows):
+            raise ValueError("run has duplicate task and seed outcomes")
+        return result
+
+    baseline_by_key, candidate_by_key = keyed(baseline_rows), keyed(candidate_rows)
+    if baseline_by_key.keys() != candidate_by_key.keys():
+        raise ValueError("baseline and candidate task/seed pairs differ")
+    if len({task for task, _ in baseline_by_key}) != baseline["design"]["n_scenarios"]:
+        raise ValueError("observed task count does not match the configured scenario count")
+    for key, before in baseline_by_key.items():
+        after = candidate_by_key[key]
+        if before["truth"] is None or after["truth"] is None:
+            raise ValueError(f"baseline and candidate need simulator truth for task {key[0]}")
+        if before["family"] != after["family"] or _canonical(before["truth"]) != _canonical(
+            after["truth"]
+        ):
+            raise ValueError(f"baseline and candidate task truth differs for {key[0]}")
+        if before["stages"].keys() != after["stages"].keys():
+            raise ValueError(f"baseline and candidate stage applicability differs for {key[0]}")
+
+    metrics = {
+        name: _paired_task_rates(
+            baseline_rows,
+            candidate_rows,
+            name,
+            bootstrap_replicates=bootstrap_replicates,
+            bootstrap_seed=bootstrap_seed + index,
+        )
+        for index, name in enumerate(
+            ("workflow_complete", "decision_correct", "end_to_end_success"), start=1
+        )
+    }
+    stages = sorted({stage for row in baseline_rows for stage in row["stages"]})
+    stage_differences = {
+        stage: _paired_task_rates(
+            baseline_rows,
+            candidate_rows,
+            "workflow_complete",
+            bootstrap_replicates=bootstrap_replicates,
+            bootstrap_seed=bootstrap_seed + index + 3,
+            stage=stage,
+        )
+        for index, stage in enumerate(stages, start=1)
+    }
+    return {
+        "schema_version": 1,
+        "baseline": {key: baseline[key] for key in ("run_name", "model", "design")},
+        "candidate": {key: candidate[key] for key in ("run_name", "model", "design")},
+        "design": {
+            "agent": baseline["agent"],
+            "task_clusters": baseline["design"]["n_scenarios"],
+            "seeds_per_task": len(baseline["design"]["seeds"]),
+            "bootstrap_unit": "task cluster; paired model seeds averaged within task",
+            "bootstrap_replicates": bootstrap_replicates,
+            "bootstrap_seed": bootstrap_seed,
+            "uncertainty_warning": (
+                "fewer than ten task clusters; interval is unstable"
+                if baseline["design"]["n_scenarios"] < 10
+                else None
+            ),
+        },
+        "metrics": metrics,
+        "workflow_stages": stage_differences,
+        "interpretation": (
+            "Differences are candidate minus baseline. Percentile intervals resample paired task "
+            "clusters and average repeated seeds within each task. They describe this simulator "
+            "and matched task set; they do not establish real-world performance or causality. "
+            "The bootstrap share is not a p-value."
+        ),
+    }
+
+
+def render_workflow_comparison_markdown(report: dict[str, Any]) -> str:
+    """Render a concise paired comparison without exposing task content."""
+    lines = [
+        "# Decision agent workflow comparison",
+        "",
+        f"Baseline: {_markdown_cell(report['baseline']['run_name'])} "
+        f"({_markdown_cell(report['baseline']['model'])}).",
+        f"Candidate: {_markdown_cell(report['candidate']['run_name'])} "
+        f"({_markdown_cell(report['candidate']['model'])}).",
+        f"Paired task clusters: {report['design']['task_clusters']}; "
+        f"bootstrap unit: {report['design']['bootstrap_unit']}.",
+        "",
+        "Positive differences favor the candidate. Intervals are descriptive for this matched "
+        "simulator task set; they do not establish real-world performance.",
+        "",
+        "| Outcome | Baseline | Candidate | Difference (pp) | 95% interval (pp) |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for name, values in report["metrics"].items():
+        label = _markdown_cell(name.replace("_", " ").title())
+        interval = values["interval_95_percentage_points"]
+        formatted_interval = (
+            "not available" if interval is None else f"[{interval[0]:+.2f}, {interval[1]:+.2f}]"
+        )
+        lines.append(
+            f"| {label} | {values['baseline_rate']:.1%} | {values['candidate_rate']:.1%} | "
+            f"{values['difference_percentage_points']:+.2f} | {formatted_interval} |"
+        )
+        if values.get("uncertainty_warning"):
+            lines.append(f"| _Warning: {_markdown_cell(values['uncertainty_warning'])}_ | | | | |")
+    lines.extend(
+        [
+            "",
+            "## Workflow stages",
+            "",
+            "| Stage | Baseline | Candidate | Difference (pp) | 95% interval (pp) |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
+    for name, values in report["workflow_stages"].items():
+        interval = values["interval_95_percentage_points"]
+        formatted_interval = (
+            "not available" if interval is None else f"[{interval[0]:+.2f}, {interval[1]:+.2f}]"
+        )
+        lines.append(
+            f"| {_markdown_cell(name.replace('_', ' '))} | {values['baseline_rate']:.1%} | "
+            f"{values['candidate_rate']:.1%} | {values['difference_percentage_points']:+.2f} | "
+            f"{formatted_interval} |"
+        )
+        if values.get("uncertainty_warning"):
+            lines.append(f"| _Warning: {_markdown_cell(values['uncertainty_warning'])}_ | | | | |")
+    lines.extend(["", report["interpretation"], ""])
+    return "\n".join(lines)
+
+
+def _markdown_cell(value: Any) -> str:
+    text = html.escape(str(value).replace("\r", " ").replace("\n", " "), quote=False)
+    return re.sub(r"([\\`*_{}\[\]()#+.!|>~-])", r"\\\1", text)
+
+
+def write_workflow_comparison(
+    report: dict[str, Any],
+    json_path: str | Path | None,
+    markdown_path: str | Path | None,
+    input_dirs: list[str | Path],
+) -> None:
+    """Write paired comparison reports outside both input run directories."""
+    targets = [Path(path).expanduser() for path in (json_path, markdown_path) if path is not None]
+    if len(targets) != len(set(target.resolve(strict=False) for target in targets)):
+        raise ValueError("JSON and Markdown outputs must use different paths")
+    input_roots = [Path(path).expanduser().resolve(strict=False) for path in input_dirs]
+    for target in targets:
+        if target.is_symlink():
+            raise ValueError(f"report output must not be a symbolic link: {target}")
+        if any(target.resolve(strict=False).is_relative_to(root) for root in input_roots):
+            raise ValueError("report output must be outside both run directories")
+        if target.is_dir():
+            raise ValueError(f"report output must be a file: {target}")
+    for target in targets:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    if json_path is not None:
+        atomic_write_text(
+            Path(json_path).expanduser(),
+            json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
+        )
+    if markdown_path is not None:
+        atomic_write_text(
+            Path(markdown_path).expanduser(), render_workflow_comparison_markdown(report)
+        )
 
 
 def render_workflow_scorecard_markdown(report: dict[str, Any]) -> str:

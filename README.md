@@ -44,6 +44,7 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 | `decide memory-calibration --input FILE [--out FILE]` | Score before/after belief confidence with Brier, log loss, ECE, expected update direction, and case-cluster bootstrap intervals |
 | `decide seal-run --run-dir DIR` / `decide verify-run --run-dir DIR` | Record and check SHA-256 hashes for a completed run's standard artifacts |
 | `decide workflow-scorecard RUN_DIR...` | Audit workflow-stage completion separately from simulator decision grades |
+| `decide workflow-compare BASELINE CANDIDATE` | Compare complete, design-matched agent runs with paired task-cluster intervals |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
 | `decide report [RUN...]` | Markdown tables of runs ([docs/results/day2.md](docs/results/day2.md)) |
 
@@ -59,6 +60,12 @@ workflow-stage completion, simulator decision-grade rate, and end-to-end success
 finished workflow from a statistically correct result. The command writes only the requested
 scorecard files; it does not change run artifacts. See the [stage rubric, denominator rules, and
 limits](docs/end-to-end-workflow-scorecard.md).
+
+`decide workflow-compare BASELINE CANDIDATE` compares workflow completion, simulator grade, and
+end-to-end success. It requires complete runs with matching source fingerprints, task designs,
+task/seed pairs, and simulator truth. It averages repeated model seeds within each task, then
+bootstraps paired task clusters. Model and prompt settings can differ. See the same
+[workflow evaluation guide](docs/end-to-end-workflow-scorecard.md) for the command and limits.
 
 ### Optional local MLflow export
 

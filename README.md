@@ -43,6 +43,7 @@ ollama pull qwen3.5:9b               # or set DSAL_MODEL to any LiteLLM model
 | `decide practice-causal [--tier standard|hard] [--rounds 5] [--socratic]` | Interactive causal cases with deterministic scoring; `--socratic` adds one design-identification check before each tool exercise |
 | `decide memory-calibration --input FILE [--out FILE]` | Score before/after belief confidence with Brier, log loss, ECE, expected update direction, and case-cluster bootstrap intervals |
 | `decide seal-run --run-dir DIR` / `decide verify-run --run-dir DIR` | Record and check SHA-256 hashes for a completed run's standard artifacts |
+| `decide workflow-scorecard RUN_DIR...` | Audit workflow-stage completion separately from simulator decision grades |
 | `experiments/run_day2.sh` | All three agents with the local 9B model, one at a time |
 | `decide report [RUN...]` | Markdown tables of runs ([docs/results/day2.md](docs/results/day2.md)) |
 
@@ -52,6 +53,12 @@ preplanned looks. See the [method, command, assumptions, and limits](docs/sequen
 
 Each run writes `config.json`, `results.jsonl`, `events.jsonl` (every model and tool call), and
 `summary.json` (metrics with item-bootstrap intervals) to `~/.cache/ds-agent-lab/runs/<name>/`.
+
+`decide workflow-scorecard RUN_DIR...` reads one or more saved runs and reports artifact coverage,
+workflow-stage completion, simulator decision-grade rate, and end-to-end success. This separates a
+finished workflow from a statistically correct result. The command writes only the requested
+scorecard files; it does not change run artifacts. See the [stage rubric, denominator rules, and
+limits](docs/end-to-end-workflow-scorecard.md).
 
 ### Optional local MLflow export
 

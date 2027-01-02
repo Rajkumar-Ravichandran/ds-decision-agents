@@ -158,6 +158,9 @@ def run_abtest_eval(
                 "plan_hash": res.plan_hash,
                 "gate_refusals": res.gate_refusals,
                 "tools_used": [c["tool"] for c in res.calls],
+                "workflow_trace": [
+                    {"step": c["step"], "tool": c["tool"], "success": c["ok"]} for c in res.calls
+                ],
                 "stopped_reason": ep.stopped_reason if ep else ("final" if res.final else "crash"),
                 "n_steps": len(ep.steps) if ep else len(res.calls) + 1,
                 "repairs": ep.repairs if ep else [],

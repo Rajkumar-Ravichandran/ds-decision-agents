@@ -30,4 +30,3 @@ Use a short, unique run name. Do not overwrite another run. If the user's goal i
 - Do not pass private or production data into these simulator commands. The commands do not analyze arbitrary user tables as if they were simulator input.
 - Never calculate p-values, intervals, power, or treatment effects in prose. Use the repository's tested statistical tools and report their assumptions and limits.
 - If the user asks for a real decision, separate the method lesson from the evidence needed for that decision. Ask for the required data and design details; do not use simulator output as a substitute.
-
